@@ -8,7 +8,7 @@ import os
 import shutil
 from pathlib import Path
 from typing import List, Callable
-from PIL import Image, ImageOps
+from trainer.framing import frame_image
 
 
 class DataPreparer:
@@ -17,7 +17,7 @@ class DataPreparer:
 
     def prepare_training_data(self, captioned_photos: List[dict],
                                style_name: str, output_dir: str,
-                               target_size: int = 1024) -> dict:
+                               target_size: int = 1024, framing: str = "center") -> dict:
         """
         准备训练数据
         - 裁剪图片为 target_size x target_size
@@ -37,7 +37,8 @@ class DataPreparer:
 
                 # 裁剪图片
                 dst_img = os.path.join(img_dir, f"{i:05d}.jpg")
-                self._crop_and_resize(src_img, dst_img, target_size)
+                crop, details = frame_image(src_img, framing, target_size)
+                crop.save(dst_img, quality=95)
 
                 # 复制对应的 caption 文件
                 if txt_path and os.path.exists(txt_path):
@@ -55,6 +56,7 @@ class DataPreparer:
                 prepared.append({
                     "img_path": dst_img,
                     "txt_path": dst_txt,
+                    "framing": details,
                     "original": src_img
                 })
 
@@ -75,14 +77,6 @@ class DataPreparer:
 
         print(f"训练数据准备完成: {result['prepared']}/{total} 张成功, {result['skipped']} 张跳过")
         return result
-
-    def _crop_and_resize(self, src: str, dst: str, target_size: int):
-        """裁剪并缩放图片为正方形（先按 EXIF 摆正，否则竖拍照片会躺倒）"""
-        with Image.open(src) as source:
-            oriented = ImageOps.exif_transpose(source).convert("RGB")
-            crop = ImageOps.fit(oriented, (target_size, target_size), Image.Resampling.LANCZOS)
-            crop.info.clear()
-            crop.save(dst, quality=95)
 
     def organize_for_kohya(self, prepared_data: dict, style_name: str,
                             trigger_word: str, output_dir: str,

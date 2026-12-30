@@ -56,6 +56,7 @@ data/training/run_<id>/
 │       └── 0000.txt
 ├── blue_hour_lora.yaml
 ├── train_blue_hour.toml
+├── framing.json
 ├── command.txt
 └── report.json
 ```
@@ -64,12 +65,42 @@ data/training/run_<id>/
 |---|---|
 | `found`, `selected`, `pairs` | Supported candidates, chosen inputs and successfully written pairs. Catalog mode starts with the selection. |
 | `skipped` | Unreadable candidates and failed preparations. The Python result can include private paths in `steps.preparation.errors`. |
-| `upscaled_candidates` | Selected sources with a short side below 1024 when dimensions are known. Catalog entries can lack dimensions. |
+| `upscaled_candidates` | Successful exports with a short side below 1024, including catalog mode. |
+| `framing`, `review_crops` | Requested batch anchor and number of exported crops losing at least one third of the original area. |
 | `online_captions` | Sampled entries that returned a usable online description. A zero count does not imply zero network attempts if online analysis was enabled. |
 | `repeats`, `steps` | Dataset repetition factor and proposed training steps. They are separate controls. |
 | `missing` | File checks and setup cautions. An empty list is not a GPU or dependency test. |
 
 The TOML points to the **parent** of the repeat-prefixed directory. For this example that is `kohya_format`. Paths in the TOML and command are absolute. Regenerate or edit them after moving a run. `report.json` contains the style and trigger. Treat them as potentially private.
+
+<a id="framing"></a>
+
+### Inspect framing · 检查裁剪
+
+```sh
+python main.py --mode demo --framing top
+python main.py --mode prepare --photo-dir data/photos/portraits --style portrait --framing top
+```
+
+The `demo`, `prepare` and catalog `train` commands accept `--framing center|top|bottom|left|right`. The default is `center`. Python callers can run `agent.preview_framing(folder, framing="top")` for up to six `(PIL.Image, details)` pairs, then pass the same `framing` argument to `train_from_folder`. Preview scans the folder again each time. It does not call the online analysis service.
+
+`framing.json` uses the final JPEG stem as its key. No source paths or captions are included. For a portrait exported as `0000.jpg` with a top anchor:
+
+```json
+{
+  "0000": {
+    "source_size": [2000, 3000],
+    "crop_box": [0, 0, 2000, 2000],
+    "retained_percent": 66.7,
+    "upscaled": false,
+    "review": true
+  }
+}
+```
+
+`crop_box` is `[left, top, right, bottom]` after EXIF orientation, before resizing. Right and bottom are exclusive. Centered crops can use half-pixels. The review flag uses the exact area ratio before rounding and says nothing about artistic quality.
+
+`framing.json` 里的编号对应训练目录中的文件名，不含原片路径或标注。坐标按 EXIF 摆正后的像素计算，右、下边界不包含在内。居中时可能出现半像素。`review` 仅按面积判断是否需要检查，不给构图打分。
 
 ### Optional catalog
 

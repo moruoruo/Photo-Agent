@@ -1,5 +1,7 @@
 # Photo-Agent
 
+[![Offline preparation](https://github.com/moruoruo/Photo-Agent/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/moruoruo/Photo-Agent/actions/workflows/tests.yml) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/moruoruo/Photo-Agent/releases)
+
 [简体中文](README.zh-CN.md) · [Photographer’s guide](docs/field-guide.md) · [Python API](docs/workflow.md) · [Contributing](CONTRIBUTING.md)
 
 **Turn a folder of photographs into a reviewable SDXL LoRA training set.** Pick the frames that share a look. Photo-Agent corrects orientation, makes square crops, pairs each image with a caption, and writes a Kohya configuration. You can check what the trainer will see before spending GPU time.
@@ -7,6 +9,12 @@
 ![Two generated dusk market scenes. Left, base SDXL with red lanterns. Right, adapted model with a canvas awning.](docs/market-comparison.jpg)
 
 *From an earlier project experiment. Same prompt and seed (777), without LoRA on the left and with LoRA on the right. Look at the awning, lanterns and shadows. This shows a change in output, not a quality score. The illustrated weights are not included.*
+
+## Preview the framing before export
+
+If a square crop cuts off the top of a portrait, choose **Top** in **Prepare**, then click **Preview framing**. Compare the gold outline on the left with the training crop on the right. Try it with the folder blank to see the demo. Change the anchor and preview again before exporting.
+
+[Framing guide](docs/field-guide.md#framing) · [Per-image crop records](docs/workflow.md#framing)
 
 ## Try a complete preparation run
 

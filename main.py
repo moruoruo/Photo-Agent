@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 
 from agent.agent_core import AgentCore
+from trainer.framing import ANCHORS
 
 
 def launch(agent, port):
@@ -26,6 +27,8 @@ def main():
                         choices=["web", "status", "scan", "train", "demo", "prepare"])
     parser.add_argument("--photo-dir", "-d", help="Folder of curated photos / 选片目录")
     parser.add_argument("--style", "-s", help="Style label / 风格名称")
+    parser.add_argument("--framing", choices=list(ANCHORS), default="center",
+                        help="Square crop anchor for prepare, train or demo / 裁剪方向")
     parser.add_argument("--trigger", help="Optional trigger / 可选触发词")
     parser.add_argument("--port", "-p", type=int, default=7860)
     args = parser.parse_args()
@@ -51,15 +54,15 @@ def main():
             return
         if args.mode == "demo":
             from trainer.demo import run_demo
-            result = run_demo(agent)
+            result = run_demo(agent, framing=args.framing)
         elif args.mode == "prepare":
             if not folder:
                 parser.error("prepare requires --photo-dir / 请指定选片目录")
-            result = agent.train_from_folder(str(folder), args.style, args.trigger)
+            result = agent.train_from_folder(str(folder), args.style, args.trigger, framing=args.framing)
         else:
             if not args.style:
                 parser.error("train prepares a catalog selection and requires --style")
-            result = agent.train_skill_pipeline(args.style, trigger_word=args.trigger)
+            result = agent.train_skill_pipeline(args.style, trigger_word=args.trigger, framing=args.framing)
         if "error" in result:
             parser.error(result["error"])
         print(json.dumps(result["report"], ensure_ascii=False, indent=2))

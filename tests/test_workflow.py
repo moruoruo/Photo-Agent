@@ -110,6 +110,53 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(scanner.get_style_summary(), {"人像": 1})
         result = self.agent.train_skill_pipeline("人像")
         self.assertEqual(result["report"]["pairs"], 1)
+        self.assertEqual(result["report"]["upscaled_candidates"], 1)
+        self.assertEqual(result["report"]["review_crops"], 1)
+
+    @patch("httpx.Client.send", side_effect=AssertionError("network used"))
+    def test_preview_is_local_and_matches_export(self, send):
+        self.agent.api_keys = {"deepseek": {"api_key": "test-only"}}
+        path = self.source / "private name.png"
+        portrait = Image.new("RGB", (128, 256), "red")
+        portrait.paste("blue", (0, 128, 128, 256))
+        portrait.save(path)
+        before = path.read_bytes()
+        proof, stats = self.agent.preview_framing(self.source, "bottom")[0]
+        self.assertFalse((self.root / "kits").exists())
+        self.assertEqual(proof.getpixel((552, 180)), (0, 0, 255))
+        self.assertEqual(stats["retained_percent"], 50)
+        result = self.agent.train_from_folder(self.source, framing="bottom")
+        root = Path(result["run_dir"])
+        raw = (root / "framing.json").read_text("utf-8")
+        self.assertNotIn("private", raw)
+        self.assertEqual(json.loads(raw), {"0000": stats})
+        self.assertEqual(result["report"]["framing"], "bottom")
+        with Image.open(next(root.rglob("*.jpg"))) as crop:
+            self.assertGreater(crop.getpixel((512, 512))[2], 245)
+        self.assertEqual(before, path.read_bytes())
+        send.assert_not_called()
+
+    def test_preview_cap_and_input_validation(self):
+        for i in range(7):
+            self.photo(f"{i}.jpg")
+        self.assertEqual(len(self.agent.preview_framing(self.source)), 6)
+        with self.assertRaises(ValueError):
+            self.agent.preview_framing(self.root)
+        with self.assertRaises(ValueError):
+            self.agent.preview_framing(self.source, "unknown")
+        self.assertIn("error", self.agent.train_from_folder(self.source, framing="unknown"))
+        self.assertFalse((self.root / "kits").exists())
+
+    def test_failed_files_do_not_shift_crop_records(self):
+        self.photo()
+        missing = {"file_path": str(self.source / "gone.jpg"), "score": 0, "height": 1, "width": 1}
+        selected = [missing, *self.agent.scan_folder(self.source)]
+        result = self.agent.train_from_folder(self.source, pre_scanned=selected, framing="right")
+        self.assertEqual(result["report"]["upscaled_candidates"], 1)
+        self.assertEqual(result["report"]["skipped"], 1)
+        raw = Path(result["run_dir"], "framing.json").read_text("utf-8")
+        self.assertEqual(list(json.loads(raw)), ["0000"])
+        self.assertEqual(json.loads(raw)["0000"]["crop_box"], [320, 0, 960, 640])
 
     def test_explicit_base_model_never_auto_matches(self):
         with patch.object(self.agent.skill_manager, "match_skills") as match, \

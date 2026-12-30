@@ -8,16 +8,33 @@
 
 **Pick one visible quality.** For warm lights at blue hour, choose varied scenes under similar light. Discard near-duplicates and keep a few reference frames outside the input folder. The style labels the experiment. The trigger is a short phrase you will reuse in prompts.
 
-## 02　检查训练集
+<a id="framing"></a>
 
-在网页中试跑示例，然后换成自己的目录。`prepare` 会使用该目录下所有可解码的支持格式文件，包括子目录。请单独存放选片，避免把整个相册或旧输出当成输入。它不会自动分析审美质量。预览最多显示 12 张。
+## 02　先看构图，再检查训练集
 
-- **构图**　横幅左右和竖幅上下可能被裁去。若边缘有主体，请在修图软件里先导出满意的正方形版本。
-- **分辨率**　`upscaled_candidates` 提醒你有多少入选图片的短边小于 1024。放大不能恢复细节。
+**预览构图** 会按导出顺序显示前 6 张可解码照片。左侧是摆正后的画面与金色裁剪框，右侧是缩小的训练画面。标出的百分比表示保留的画面面积。框线只用于预览。未填目录时使用示例色块。
+
+| 遇到的情况 / Composition | 选择 / Anchor | 结果 / Result |
+|---|---|---|
+| 竖幅人像，头顶靠近上边缘 / Head near top | `top` | 保住上边缘，从下方裁切 / Pin the upper edge |
+| 竖幅街拍，想保留路面 / Keep foreground | `bottom` | 保住底边 / Pin the lower edge |
+| 横幅，人物偏左或偏右 / Subject off center | `left` 或 `right` | 保住对应侧 / Keep the selected side |
+| 构图居中 / Centered subject | `center` | 两边等量裁切，沿用旧版行为 / Same as rc.1 |
+
+例如，竖幅 2000 × 3000 的照片要裁成正方形。默认上下各裁 500 像素，选 `top` 后只从底部裁去 1000 像素。两种方案都保留约 66.7% 的画面。一次导出使用同一设置，方向与长边不匹配时仍居中。需要不同构图的照片请分批导出。正方形无需裁边。
+
+**Preview framing** compares the original and crop for up to six decodable files, in export order. An anchor applies to the full batch. Top and bottom only change portrait frames. Left and right only change landscape frames. A square keeps the full frame. Separate batches when subjects sit on different sides. Previewing is local and does not create a kit.
+
+### 导出后复核 · After export
+
+在网页中试跑示例，然后换成自己的目录。`prepare` 会使用该目录下所有可解码的支持格式文件，包括子目录。请单独存放选片，避免把整个相册或旧输出当成输入。它不会自动分析审美质量。导出后图库最多显示 12 张。
+
+- **构图**　横幅左右和竖幅上下可能被裁去。在 `framing.json` 中查找 `"review": true`，按编号复核裁掉至少三分之一画面的照片。若五个位置都不合适，可在修图软件里先手动构图。
+- **分辨率**　`upscaled_candidates` 提醒你有多少成功导出的图片的短边小于 1024。放大不能恢复细节。
 - **描述**　离线标注是模板。打开 `kohya_format/5_blue_hour/0000.txt`，保留首个触发词，把其余内容改成画面实际出现的主体和光线。例如 `pa_dusk, bicycle beside a shop window, amber light, deep blue sky`。不同图片用各自的描述。`5_` 表示训练时的重复次数，随样本量变化。
 - **漏图**　`skipped` 大于零时，检查文件损坏或格式问题。重跑会产生新目录，先在旧目录保留手改标注。重新导出不会自动迁移这些修改。
 
-**Check the actual pairs.** Review the full `kohya_format` folder, including crops outside the first 12 previews. Center crops can cut off off-center subjects. Replace generic text with frame-specific descriptions while retaining the trigger. Keep edited text with that run. New runs do not inherit it.
+**Check the actual pairs.** Review the full `kohya_format` folder, including crops outside the first 12 previews. Check the numbered entries marked `"review": true` in `framing.json`. These lost at least one third of the frame, regardless of the anchor. Replace generic text with frame-specific descriptions while retaining the trigger. Keep edited text with that run. New runs do not inherit it.
 
 ## 03　把数据交给训练器
 

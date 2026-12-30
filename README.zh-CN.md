@@ -1,12 +1,20 @@
 # Photo-Agent
 
+[![Offline preparation](https://github.com/moruoruo/Photo-Agent/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/moruoruo/Photo-Agent/actions/workflows/tests.yml) · [更新记录](CHANGELOG.md) · [下载预发布版](https://github.com/moruoruo/Photo-Agent/releases)
+
 [English](README.md) · [摄影师操作指南](docs/field-guide.md) · [开发者接入](docs/workflow.md) · [参与贡献](CONTRIBUTING.md)
 
-**把你选好的照片整理成一套可以逐张检查的 SDXL LoRA 训练数据。** 你负责判断哪些照片有共同的光线、色彩和氛围，Photo-Agent 负责摆正方向、中心裁剪、图文配对和生成训练配置。开跑前先检查构图，避免在显卡上花了时间才发现主角被裁掉了。
+**把你选好的照片整理成一套可以逐张检查的 SDXL LoRA 训练数据。** 你负责判断哪些照片有共同的光线、色彩和氛围，Photo-Agent 负责摆正方向、按指定位置裁剪、图文配对和生成训练配置。开跑前先检查构图，避免在显卡上花了时间才发现主角被裁掉了。
 
 ![夜市生成对比，左图有一串灯笼，右图有大片暖色遮棚](docs/market-comparison.jpg)
 
 *项目早期实验留档。同一提示词、同一随机种子 777。左图未加载 LoRA，右图加载了 LoRA。可以比较灯笼、遮棚和暗部变化。这组图只展示输出差异，不能据此判定哪一版更好。演示权重未随仓库发布。*
+
+## 新版体验 · 先看构图，再导出
+
+竖幅人像的头顶被切掉了？在 **Prepare · 准备** 选 **Top · 靠上**，点击 **预览构图**。左侧金框标出保留区域，右侧显示训练时会看到的画面。目录留空可先看示例，全程无需密钥。切换方向后重新预览，再决定是否导出。
+
+[查看裁剪示例与限制](docs/field-guide.md#framing) · [读取逐图记录](docs/workflow.md#framing)
 
 ## 第一次试跑
 
@@ -31,7 +39,7 @@ python -m venv .venv
 
 1. 把已经选好的照片放入单独目录。程序会递归读取子目录。RAW 请先导出为 JPEG、PNG、TIFF、BMP 或 WebP。
 2. 填写目录、风格名（如 `blue_hour`）和触发词（如 `pa_dusk`），保持在线分析关闭。
-3. 点击 **生成训练数据包**。看预览里的主体是否完整，再打开 `kohya_format` 逐张检查并修改同名文本。程序每次新建目录，保留原片。
+3. 先选裁剪方向，点击 **预览构图** 检查前 6 张，再点击 **生成训练数据包**。看预览里的主体是否完整，再打开 `kohya_format` 逐张检查并修改同名文本。程序每次新建目录，保留原片。
 
 也可用同一个导出器做命令行处理。
 

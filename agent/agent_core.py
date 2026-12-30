@@ -9,6 +9,7 @@ import logging
 from pathlib import Path
 from typing import Optional
 from PIL import Image
+from trainer.framing import ANCHORS, frame_image
 
 from database.sqlite_manager import SQLiteManager
 
@@ -183,10 +184,38 @@ class AgentCore:
         photo_info.sort(key=lambda x: -x["score"])
         return photo_info
 
+    def source_folder(self, folder_path):
+        source = Path(folder_path).expanduser().resolve()
+        root = Path(self.config.get("training", {}).get("output_dir", "data/training")).resolve()
+        if not str(folder_path).strip() or not source.is_dir():
+            raise ValueError("Photo folder not found / 请选择有效的照片目录")
+        if root.is_relative_to(source) or source.is_relative_to(root):
+            raise ValueError("Keep source photos separate from the training directory / 请单独选取原片目录")
+        return source
+
+    def preview_framing(self, folder_path, framing="center"):
+        """Render up to six decodable files in export order without writing a kit."""
+        if framing not in ANCHORS:
+            raise ValueError("Unknown framing / 无效裁剪方向")
+        photos = self.scan_folder(self.source_folder(folder_path))
+        proofs = []
+        for photo in photos:
+            try:
+                proof, details = frame_image(photo["file_path"], framing, preview=True)
+            except (OSError, ValueError, Image.DecompressionBombError):
+                continue
+            proofs.append((proof, details))
+            if len(proofs) == 6:
+                break
+        if not proofs:
+            raise ValueError("No readable images / 没有可用照片")
+        return proofs
+
     def train_from_folder(self, folder_path: str, style_name: str = None,
                            trigger_word: str = None, photo_count: int = 30,
                            use_ai: bool = False, on_step=None,
-                           pre_scanned=None, use_all_photos=True, model_type=None) -> dict:
+                           pre_scanned=None, use_all_photos=True, model_type=None,
+                           framing: str = "center") -> dict:
         """Build one isolated training kit. No trainer or GPU process is launched."""
         import json
         import re
@@ -198,7 +227,12 @@ class AgentCore:
             if on_step:
                 on_step(msg, pct)
 
-        source = Path(folder_path).expanduser().resolve()
+        if framing not in ANCHORS:
+            return {"error": "Unknown framing / 无效裁剪方向"}
+        try:
+            source = self.source_folder(folder_path) if pre_scanned is None else Path(folder_path).resolve()
+        except (ValueError, OSError) as exc:
+            return {"error": str(exc)}
         style_name = (style_name or source.name).strip()
         if (not re.fullmatch(r"[\w][\w .~-]{0,63}", style_name)
                 or style_name.endswith(".") or style_name.split(".")[0].upper() in {"CON", "PRN", "AUX", "NUL",
@@ -213,10 +247,6 @@ class AgentCore:
             return {"error": "Unknown model type."}
         root = Path(training.get("output_dir", "data/training")).resolve()
         if pre_scanned is None:
-            if not str(folder_path).strip() or not source.is_dir():
-                return {"error": "Photo folder not found / 请选择有效的照片目录"}
-            if root.is_relative_to(source) or source.is_relative_to(root):
-                return {"error": "Keep source photos separate from the training directory / 请单独选取原片目录"}
             step("Scanning / 正在扫描", 5)
             scanned = 0
 
@@ -298,7 +328,7 @@ class AgentCore:
             item["caption"] = f"{trigger_word}, {description}"
         step("Building image and caption pairs / 正在裁剪与标注", 60)
         preparer = DataPreparer(lambda n, total: step(f"Crop / 裁剪 {n}/{total}", 60 + int(30*n/total)))
-        prepared = preparer.prepare_training_data(selected, style_name, str(run))
+        prepared = preparer.prepare_training_data(selected, style_name, str(run), framing=framing)
         count = prepared["prepared"]
         if not count:
             return {"error": "No images could be decoded / 无法解码所选照片"}
@@ -336,11 +366,13 @@ class AgentCore:
                 missing.append(path.name)
         if any(c in command for c in "%!"):
             missing.append("Move project away from % or ! in paths before using cmd.exe")
+        frames = {Path(item["img_path"]).stem: item["framing"] for item in prepared["files"]}
+        (run / "framing.json").write_text(json.dumps(frames, indent=2), encoding="utf-8")
         report = {"stage": "prepared", "style": style_name, "trigger": trigger_word,
                   "model": model, "found": scanned, "selected": len(selected), "pairs": count,
+                  "framing": framing, "review_crops": sum(f["review"] for f in frames.values()),
                   "skipped": scanned - total_found + prepared["skipped"],
-                  "upscaled_candidates": sum(min(p.get("width", 1024), p.get("height", 1024)) < 1024
-                                             for p in selected),
+                  "upscaled_candidates": sum(f["upscaled"] for f in frames.values()),
                   "online_captions": sum(bool(p.get("ai_analyzed")) for p in selected),
                   "repeats": repeat, "steps": steps, "missing": missing}
         (run / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -440,13 +472,13 @@ class AgentCore:
 
     def train_skill_pipeline(self, style: str, photo_count: int = 25,
                               trigger_word: str = None,
-                              use_ai_score: bool = False) -> dict:
+                              use_ai_score: bool = False, framing: str = "center") -> dict:
         """Prepare the existing catalog selection through the same kit exporter."""
         from trainer.photo_selector import PhotoSelector
         selector = PhotoSelector(self.db)
         selected = selector.select_by_style(style, photo_count, use_ai=False)
         result = self.train_from_folder(".", style, trigger_word,
-                                        pre_scanned=selected, use_ai=use_ai_score)
+                                        pre_scanned=selected, use_ai=use_ai_score, framing=framing)
         if "error" not in result:
             with self.db.conn:
                 self.db.conn.executemany("UPDATE photos SET is_selected=1 WHERE file_path=?",
