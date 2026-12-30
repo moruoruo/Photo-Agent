@@ -10,6 +10,12 @@
 
 *From an earlier project experiment. Same prompt and seed (777), without LoRA on the left and with LoRA on the right. Look at the awning, lanterns and shadows. This shows a change in output, not a quality score. The illustrated weights are not included.*
 
+## Local rc.3 preview · Review captions against the actual crop
+
+If a crop removes a cyclist from a street scene, remove the cyclist from the caption too. In **Review**, select a kit and filter for substantial crops or upscaled images. Search captions or pair numbers, edit the description and choose **Save & next**. The trigger stays in place and the first edit backs up the initial text.
+
+[Try the three-sample walkthrough](docs/caption-review.md). This build is unreleased. The badge above tracks the public main branch.
+
 ## Preview the framing before export
 
 If a square crop cuts off the top of a portrait, choose **Top** in **Prepare**, then click **Preview framing**. Compare the gold outline on the left with the training crop on the right. Try it with the folder blank to see the demo. Change the anchor and preview again before exporting.
@@ -35,7 +41,7 @@ Look for **`"pairs": 3`** and **`"upscaled_candidates": 1`**. Open the printed k
 .\.venv\Scripts\python.exe main.py
 ```
 
-Open [the local interface](http://127.0.0.1:7860). In **Prepare**, enter a folder of exported photos, a style such as `blue_hour`, and an optional trigger such as `pa_dusk`. Click **Prepare dataset**. Check the crops, then edit captions in `kohya_format`. Each run has a separate folder. Originals stay untouched.
+Open [the local interface](http://127.0.0.1:7860). In **Prepare**, enter a folder of exported photos, a style such as `blue_hour`, and an optional trigger such as `pa_dusk`. Click **Prepare dataset**. Check the crops, then edit captions in **Review**. Each run has a separate folder. Originals stay untouched.
 
 Prefer scripts? The same exporter is available from the command line.
 

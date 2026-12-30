@@ -9,6 +9,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from agent.agent_core import AgentCore
 from webui.train_page import create_train_page
+from webui.review_page import create_review_page
 from webui.skill_page import create_skill_page
 from webui.generate_page import create_generate_page
 from webui.settings_page import create_settings_page
@@ -353,6 +354,9 @@ def create_app(agent: AgentCore = None):
         with gr.Tabs():
             with gr.TabItem("Prepare · 准备", id="train"):
                 create_train_page(agent)
+
+            with gr.TabItem("Review · 标注", id="review") as review_tab:
+                create_review_page(agent, review_tab)
 
             with gr.TabItem("Generate", id="generate"):
                 history_gallery = create_generate_page(agent)

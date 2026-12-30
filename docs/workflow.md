@@ -102,6 +102,21 @@ The `demo`, `prepare` and catalog `train` commands accept `--framing center|top|
 
 `framing.json` 里的编号对应训练目录中的文件名，不含原片路径或标注。坐标按 EXIF 摆正后的像素计算，右、下边界不包含在内。居中时可能出现半像素。`review` 仅按面积判断是否需要检查，不给构图打分。
 
+### Caption review · 复核标注
+
+The [review workspace](caption-review.md) uses the same local API. Use a run returned by `train_from_folder`. Saving is explicit.
+
+```python
+from trainer.review import Review
+
+page = Review.open(kit.parent, kit.name, mode="all", query="0000")
+print(page.key, page.trigger, page.description)
+# After reviewing the actual crop, supply your own one-line description:
+# page = page.save(description)
+```
+
+`mode` can be `all`, `review` or `upscaled`. The query matches a numeric stem or part of the full caption. `page.at(index)` selects a zero-based position in the current results. `page.save(...)` returns a **new** snapshot. A stale snapshot raises `ValueError` if its file has changed. `page.original()` retrieves the initial description after the first edit.
+
 ### Optional catalog
 
 ```powershell

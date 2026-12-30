@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.0-rc.3 · Unreleased
+
+- Added a local Review tab to compare an exported crop with its caption, then save and advance within a filtered selection.
+- Find pairs by number or caption text, narrow to heavy crops or upscaled inputs, and review older kits without a framing report in All mode.
+- Preserve the kit trigger, back up the first caption before editing, and load its description as a draft for recovery.
+- Guard against unsaved navigation, stale disk snapshots, redirected folders and interrupted writes. No new model or network service is required.
+
 ## [0.1.0-rc.2](https://github.com/moruoruo/Photo-Agent/releases/tag/v0.1.0-rc.2) · 2026-12-30
 
 - Compare a framing outline and square result locally before generating a kit. Preview up to six photos or use the bundled sample shapes.

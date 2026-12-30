@@ -90,8 +90,8 @@ def create_train_page(agent):
     gallery = gr.Gallery(label="Exported crops · 检查已导出裁剪（最多 12 张）",
                          columns=6, height=230, object_fit="contain", interactive=False)
     location = gr.Textbox(label="Kit folder · 数据包位置", interactive=False)
-    gr.Markdown("Review the pairs in **kohya_format** before running the command. "
-                "检查同名图片和标注，确认模型与训练环境就绪后再手动运行命令。")
+    gr.Markdown("Open **Review** to check and edit caption pairs before training. "
+                "在 **标注** 页打开对应数据包，复核每张图文后再手动启动训练。")
     with gr.Tabs():
         with gr.Tab("Report · 检查清单"):
             report = gr.JSON(label="report.json")

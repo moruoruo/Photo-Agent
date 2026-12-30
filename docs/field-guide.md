@@ -27,6 +27,8 @@
 
 ### 导出后复核 · After export
 
+使用 [Review · 标注](caption-review.md) 可对照裁剪后的照片复核、搜索和修改同名文本。You can also review paired captions directly in the local app.
+
 在网页中试跑示例，然后换成自己的目录。`prepare` 会使用该目录下所有可解码的支持格式文件，包括子目录。请单独存放选片，避免把整个相册或旧输出当成输入。它不会自动分析审美质量。导出后图库最多显示 12 张。
 
 - **构图**　横幅左右和竖幅上下可能被裁去。在 `framing.json` 中查找 `"review": true`，按编号复核裁掉至少三分之一画面的照片。若五个位置都不合适，可在修图软件里先手动构图。

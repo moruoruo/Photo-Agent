@@ -40,3 +40,5 @@ venv/
 Thumbs.db
 
 !/docs/market-comparison.jpg
+
+caption_backups/
