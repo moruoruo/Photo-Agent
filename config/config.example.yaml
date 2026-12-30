@@ -1,0 +1,25 @@
+# Copy to config/config.yaml for machine-specific overrides.
+photo_library:
+  path: data/photos
+  scan_subfolders: true
+  supported_formats: [".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".webp"]
+  min_resolution: [512, 512]
+training:
+  base_model: SDXL
+  output_dir: data/training
+  kohya_ss_path: tools/kohya_ss
+  default_lr: 0.0001
+generation:
+  mode: local
+  default_cfg: 7.0
+  default_steps: 24
+  default_sampler: "DPM++ 2M Karras"
+  model_id: models/sd_xl_base_1.0.safetensors
+  comfyui:
+    api_url: http://127.0.0.1:8188
+    workflow_template: config/workflows/sdxl_workflow.json
+    timeout: 300
+storage:
+  sqlite_db: data/photo_agent.db
+  skills_dir: skills
+  outputs_dir: data/outputs
