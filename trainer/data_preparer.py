@@ -1,6 +1,6 @@
 """
 训练数据准备器
-- 图片统一裁剪为 1024x1024
+- 方裁或保留比例导出
 - 按 Kohya_ss 格式组织文件夹
 - 生成训练集
 """
@@ -20,7 +20,7 @@ class DataPreparer:
                                target_size: int = 1024, framing: str = "center") -> dict:
         """
         准备训练数据
-        - 裁剪图片为 target_size x target_size
+        - 按所选方式导出方图或原比例图
         - 组织成 Kohya_ss 格式
         """
         img_dir = os.path.join(output_dir, "img")
@@ -37,7 +37,8 @@ class DataPreparer:
 
                 # 裁剪图片
                 dst_img = os.path.join(img_dir, f"{i:05d}.jpg")
-                crop, details = frame_image(src_img, framing, target_size)
+                anchor = photo.get("anchor", framing)
+                crop, details = frame_image(src_img, anchor, target_size)
                 crop.save(dst_img, quality=95)
 
                 # 复制对应的 caption 文件
@@ -57,6 +58,7 @@ class DataPreparer:
                     "img_path": dst_img,
                     "txt_path": dst_txt,
                     "framing": details,
+                    "source_record": photo,
                     "original": src_img
                 })
 

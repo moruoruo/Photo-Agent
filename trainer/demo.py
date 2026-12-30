@@ -18,6 +18,6 @@ def sample_folder():
         yield folder
 
 
-def run_demo(agent, progress=None, framing="center"):
+def run_demo(agent, progress=None, framing="center", **options):
     with sample_folder() as folder:
-        return agent.train_from_folder(folder, "demo", on_step=progress, use_ai=False, framing=framing)
+        return agent.train_from_folder(folder, "demo", on_step=progress, use_ai=False, framing=framing, inherit=False, **options)

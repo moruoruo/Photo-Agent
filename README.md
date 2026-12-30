@@ -4,17 +4,21 @@
 
 [简体中文](README.zh-CN.md) · [Photographer’s guide](docs/field-guide.md) · [Python API](docs/workflow.md) · [Contributing](CONTRIBUTING.md)
 
-**Turn a folder of photographs into a reviewable SDXL LoRA training set.** Pick the frames that share a look. Photo-Agent corrects orientation, makes square crops, pairs each image with a caption, and writes a Kohya configuration. You can check what the trainer will see before spending GPU time.
+**Turn a folder of photographs into a reviewable SDXL LoRA training set.** Pick the frames that share a look. Photo-Agent corrects orientation, exports square or aspect-preserving JPEGs, pairs each image with a caption, and writes a Kohya configuration. You can check what the trainer will see before spending GPU time.
 
 ![Two generated dusk market scenes. Left, base SDXL with red lanterns. Right, adapted model with a canvas awning.](docs/market-comparison.jpg)
 
 *From an earlier project experiment. Same prompt and seed (777), without LoRA on the left and with LoRA on the right. Look at the awning, lanterns and shadows. This shows a change in output, not a quality score. The illustrated weights are not included.*
 
-## Local rc.3 preview · Review captions against the actual crop
+## V7 · Review only what changed
 
-If a crop removes a cyclist from a street scene, remove the cyclist from the caption too. In **Review**, select a kit and filter for substantial crops or upscaled images. Search captions or pair numbers, edit the description and choose **Save & next**. The trigger stays in place and the first edit backs up the initial text.
+Approve captions once in **Review**. Add photos, move files or change the trigger and export again under the same style. Open **Needs review** to find new frames and changed crops. Photo-Agent matches original file content, so renumbering the kit will not shuffle your edits.
 
-[Try the three-sample walkthrough](docs/caption-review.md). This build is unreleased. The badge above tracks the public main branch.
+- Keep the full frame with SDXL buckets or adjust a single square crop. Inspect similar shots before training.
+- Start with optional offline English drafts. Preview bulk corrections and undo the last batch.
+- Compare one or two LoRAs against a baseline in **Evaluate**. Lock scenes and seeds, then rate randomized pairs before revealing the settings.
+
+[Setup and limits](docs/v7.md) · [Try Review with three samples](docs/caption-review.md) · [Reproduce the 200-photo test](tests/replay_album.py)
 
 ## Preview the framing before export
 
@@ -51,7 +55,7 @@ Prefer scripts? The same exporter is available from the command line.
 
 | Step | What you get | What you supply |
 |---|---|---|
-| Prepare | 1024 × 1024 JPEGs, paired text, JSON report, TOML and a Windows command | Curated JPEG, PNG, TIFF, BMP or WebP files |
+| Prepare | Square or variable-size JPEGs, paired text, JSON report, TOML and a Windows command | Curated JPEG, PNG, TIFF, BMP or WebP files |
 | Train externally | A configuration for Kohya sd-scripts | A compatible GPU environment, SDXL checkpoint and manual review |
 | Generate | Local Diffusers bridge or ComfyUI workflow, with a prompt preview if neither runs | Your own compatible models and runtime |
 
@@ -61,6 +65,6 @@ Prefer scripts? The same exporter is available from the command line.
 
 The web UI, CLI and [Python entry point](docs/workflow.md) share one exporter. Use `report.json` to detect skipped files and missing prerequisites, or use the [ComfyUI API graph](config/workflows/sdxl_workflow.json) independently. [Offline tests](tests/test_workflow.py) exercise crop pairing, repeat runs and adapter wiring without model weights.
 
-**Privacy.** The demo and CLI preparation work locally after installation. Optional online analysis sends sample images and a style name to your configured endpoint. Configuring a key can also send generation prompts. See [data handling](SECURITY.md) before enabling it.
+**Privacy.** The demo and CLI preparation work locally after installation. Optional online analysis sends selected exported JPEGs to your configured endpoint. Local history stores original paths and approved text by default. Use `--no-memory` to opt out. Configuring a key can also send generation prompts. See [data handling](SECURITY.md) before enabling it.
 
 [MIT](LICENSE) covers project code and original documentation. The historical comparison image, third-party software, datasets and model weights are outside this grant.

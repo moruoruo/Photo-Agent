@@ -16,7 +16,7 @@ class ConfigGenerator:
                  model_type: Literal["SDXL", "FLUX"] = "SDXL",
                  resolution: int = 1024,
                  train_steps: int = 2000,
-                 learning_rate: float = 1e-4) -> str:
+                 learning_rate: float = 1e-4, bucket: bool = False) -> str:
         """
         生成 Kohya_ss 训练配置
         Args:
@@ -42,7 +42,10 @@ class ConfigGenerator:
         config["train_data_dir"] = os.path.abspath(train_data_dir)
         config["caption_extension"] = ".txt"
         config["resolution"] = str(resolution)
-        config["enable_bucket"] = False        # 预处理已统一为正方形
+        config["enable_bucket"] = bucket
+        if bucket:
+            config.update(bucket_no_upscale=True, bucket_reso_steps=64,
+                          min_bucket_reso=256, max_bucket_reso=1536)
         config["shuffle_caption"] = False      # 与 cache_text_encoder_outputs 互斥；且 caption 统一
         config["keep_tokens"] = 1
 
@@ -52,7 +55,7 @@ class ConfigGenerator:
         config["max_train_steps"] = train_steps
         config["lr_scheduler"] = "cosine_with_restarts"
         config["lr_scheduler_num_cycles"] = 3
-        config["lr_warmup_steps"] = 100
+        config["lr_warmup_steps"] = min(100, train_steps // 10)
         config["optimizer_type"] = "AdamW"
 
         # Memory settings, verify against the training GPU.

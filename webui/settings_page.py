@@ -40,6 +40,10 @@ def create_settings_page(agent: AgentCore):
                     label="API Base URL",
                     value=current_api.get("deepseek", {}).get("api_base", "https://api.deepseek.com/v1"),
                 )
+                vision_model = gr.Textbox(
+                    label="Vision model ID · 在线标注模型，需服务端支持图像输入",
+                    value=current_api.get("deepseek", {}).get("vision_model", "deepseek-vl2"),
+                )
                 save_api_btn = gr.Button("Save API config", variant="primary")
 
             with gr.TabItem("Engine"):
@@ -119,9 +123,10 @@ def create_settings_page(agent: AgentCore):
 
     # ---- callbacks ----
 
-    def save_api(deepseek_key_val, deepseek_base_val):
+    def save_api(deepseek_key_val, deepseek_base_val, vision_model_id):
         api_config = {
-            "deepseek": {"api_key": deepseek_key_val, "api_base": deepseek_base_val},
+            "deepseek": {"api_key": deepseek_key_val, "api_base": deepseek_base_val,
+                         "vision_model": vision_model_id.strip()},
         }
         api_path = "config/api_keys.yaml"
         os.makedirs(os.path.dirname(api_path), exist_ok=True)
@@ -182,7 +187,7 @@ def create_settings_page(agent: AgentCore):
         photo_count = row[0] if row else 0
         return [total_in + total_out, round(total_c, 4), stats_rows, db_size_mb, skill_count, photo_count]
 
-    save_api_btn.click(fn=save_api, inputs=[deepseek_key, deepseek_base], outputs=[save_status])
+    save_api_btn.click(fn=save_api, inputs=[deepseek_key, deepseek_base, vision_model], outputs=[save_status])
     save_comfy_btn.click(fn=save_comfy, inputs=[comfy_url, comfy_workflow, comfy_timeout, kohya_path, model_select], outputs=[save_status])
     refresh_models_btn.click(fn=lambda: gr.Dropdown(choices=scan_available_models(), value=None), inputs=[], outputs=[model_select])
     save_mode_btn.click(fn=save_mode, inputs=[gen_mode, default_cfg, default_steps, default_sampler], outputs=[save_status])

@@ -1,13 +1,22 @@
 """Local caption review. The active page and its disk snapshot stay on the server."""
 import gradio as gr
 
-from trainer.review import Review, list_kits
+import sqlite3
+from trainer.review import Review, Batch, list_kits
+from trainer.drafts import warnings
+from trainer.framing import ANCHORS
 
 
 def _display(page, message):
     frame = page.frames.get(page.key, {})
     identity = f"{page.kit.name} / {page.key}.jpg"
     summary = [f"{page.position + 1} / {len(page.ids)}"]
+    summary.append({"clean": "已确认", "stale_crop": "构图变化，需复核",
+                    "image_changed": "训练图被替换，请重新导出", "unreviewed": "待审核", "unlinked": "无原片关联"}[page.status])
+    summary.append(frame.get("anchor", ""))
+    if frame.get("similar_to"):
+        summary.append(f'近似 / similar to {frame["similar_to"]}')
+    summary.extend(warnings(page.description))
     if "retained_percent" in frame:
         summary.append(f'Kept / 保留 {frame["retained_percent"]}%')
     if frame.get("review"):
@@ -32,12 +41,15 @@ def create_review_page(agent, tab):
     state = gr.State(None)
     gr.Markdown("### Review captions · 复核训练标注\n"
                 "Edit the exported crop’s description before training. Original photographs stay untouched. "
-                "请按裁剪后的画面填写描述。只改已导出的 TXT，不改原片。")
+                "请按裁剪后的画面填写描述。保存即确认，改裁仅影响训练包，原片保持不变。")
     with gr.Row():
         kit = gr.Dropdown(choices=[], label="Training kit · 数据包", interactive=True, scale=3)
         mode = gr.Dropdown(choices=[("All pairs · 全部图文", "all"),
                                     ("Crop loss ≥ ⅓ · 裁去至少三分之一", "review"),
-                                    ("Upscaled · 放大小图", "upscaled")],
+                                    ("Upscaled · 放大小图", "upscaled"),
+                                    ("Needs review · 待审核与构图变化", "needs_review"),
+                                    ("Similar · 疑似重复", "similar"),
+                                    ("Caption hints · 标注提示", "issues")],
                            value="all", label="Filter · 筛选", interactive=True, scale=2)
         refresh_btn = gr.Button("Refresh kits · 刷新列表", size="sm")
     with gr.Row():
@@ -63,6 +75,24 @@ def create_review_page(agent, tab):
                 advance = gr.Button("Save & next · 保存并下一张", variant="primary")
     feedback = gr.Textbox(label="Status · 状态", interactive=False,
                           value="Choose a kit and click Open selection · 请选数据包并点打开所选")
+    with gr.Accordion("Reframe · 单张改裁", open=False):
+        gr.Markdown("Linked squares only. Save after checking the new crop. "
+                    "仅限关联了原片的方裁包。改裁将替换训练图，确认画面后点保存才能用于下一轮。")
+        with gr.Row():
+            anchor = gr.Radio(list(ANCHORS), value="center", label="Anchor · 方裁方向")
+            crop = gr.Button("Reframe · 改裁当前训练图")
+    pending, previous_batch = gr.State(None), gr.State(None)
+    with gr.Accordion("Batch edit · 批量替换", open=False):
+        gr.Markdown("Applies to the open selection. Check the preview before writing. "
+                    "仅作用于已打开的范围，区分大小写，保留触发词。更改后请逐张确认。")
+        with gr.Row():
+            find = gr.Textbox(label="Find · 查找")
+            replacement = gr.Textbox(label="Replace with · 替换为")
+        changes = gr.Textbox(label="Preview · 预览", interactive=False, lines=5)
+        with gr.Row():
+            preview = gr.Button("Preview · 预览替换")
+            apply = gr.Button("Apply · 写入预览中的修改")
+            undo = gr.Button("Undo · 撤销本次会话上次替换")
     with gr.Accordion("Recovery · 恢复与放弃修改", open=False):
         gr.Markdown("Backups are kept in **caption_backups/**. Restore loads a draft. Save to apply it. "
                     "第一次修改会保留原文。恢复后先检查，点击保存才会写入。")
@@ -81,13 +111,15 @@ def create_review_page(agent, tab):
     refresh_btn.click(choices, inputs=[kit], outputs=[kit], api_name="review_kits")
 
     def action(kind):
-        def handle(name, selection, page, shown, description, search=""):
+        def handle(name, selection, page, shown, description, search="", direction="center"):
             try:
                 if kind == "open":
                     if page:
                         _check(page, shown, description)
                     return _display(Review.open(root, name, selection, search), "Opened · 已打开")
                 _check(page, shown, description, allow_changes=kind in {"save", "advance", "reload"})
+                if kind == "crop":
+                    return _display(page.recrop(direction), "Reframed · 请核对画面并保存标注")
                 if kind == "restore":
                     return (gr.skip(),) * 5 + (page.original(), "Draft only · 已取回原文，保存后生效")
                 if kind == "reload":
@@ -102,19 +134,42 @@ def create_review_page(agent, tab):
                 if kind == "advance" and saved.position + 1 < len(saved.ids):
                     try:
                         return _display(saved.at(saved.position + 1), label)
-                    except (ValueError, OSError, RuntimeError):
+                    except (ValueError, OSError, RuntimeError, sqlite3.Error):
                         label += " · Next pair unavailable / 下一组无法打开"
                 elif kind == "advance":
                     label += " · Last pair / 已到最后一张"
                 return _display(saved, label)
-            except (ValueError, OSError, RuntimeError) as exc:
+            except (ValueError, OSError, RuntimeError, sqlite3.Error) as exc:
                 return (gr.skip(),) * 6 + (str(exc),)
         return handle
 
     for button, kind in ((open_btn, "open"), (previous, "previous"), (following, "next"),
                          (save, "save"), (advance, "advance"), (restore, "restore"),
-                         (reload_btn, "reload")):
-        button.click(action(kind), inputs=[kit, mode, state, identity, draft, query],
+                         (reload_btn, "reload"), (crop, "crop")):
+        button.click(action(kind), inputs=[kit, mode, state, identity, draft, query, anchor],
                      outputs=[state, identity, image, position, trigger, draft, feedback],
                      concurrency_id="caption_review", concurrency_limit=1,
                      api_name=f"review_{kind}")
+
+    def batch_action(kind):
+        def handle(page, shown, body, term, new, plan, last):
+            try:
+                _check(page, shown, body)
+                if kind == "preview":
+                    plan = Batch.preview(page, term, new)
+                    return (gr.skip(),) * 6 + ("Preview only · 预览未写入", plan, last, plan.summary())
+                if kind == "undo":
+                    if not last:
+                        raise ValueError("Nothing to undo / 暂无可撤销记录")
+                    return (*_display(last.apply(page, undo=True), "Undone · 已撤销"), None, None, "")
+                if not plan or (term, new) != (plan.find, plan.replacement):
+                    raise ValueError("Preview first / 请先预览本次替换")
+                return (*_display(plan.apply(page), f"Applied · 已替换 {len(plan.changes)} 条"), None, plan, "")
+            except (ValueError, OSError, RuntimeError, sqlite3.Error) as exc:
+                return (gr.skip(),) * 6 + (str(exc), None, gr.skip(), "")
+        return handle
+
+    for control, kind in ((preview, "preview"), (apply, "apply"), (undo, "undo")):
+        control.click(batch_action(kind), inputs=[state, identity, draft, find, replacement, pending, previous_batch],
+                      outputs=[state, identity, image, position, trigger, draft, feedback, pending, previous_batch, changes],
+                      concurrency_id="caption_review", concurrency_limit=1, api_name="batch_" + kind)

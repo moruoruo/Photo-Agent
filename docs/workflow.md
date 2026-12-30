@@ -15,6 +15,9 @@ flowchart LR
     H --> I[External Kohya trainer]
     I --> J[LoRA weights]
     J --> K[Diffusers or ComfyUI]
+    H --> L[Approved local captions]
+    L --> E
+    J --> M[Controlled SDXL comparisons]
 ```
 
 ## Integrate an existing collection
@@ -65,7 +68,7 @@ data/training/run_<id>/
 |---|---|
 | `found`, `selected`, `pairs` | Supported candidates, chosen inputs and successfully written pairs. Catalog mode starts with the selection. |
 | `skipped` | Unreadable candidates and failed preparations. The Python result can include private paths in `steps.preparation.errors`. |
-| `upscaled_candidates` | Successful exports with a short side below 1024, including catalog mode. |
+| `upscaled_candidates` | Square exports enlarged from a short side below 1024. |
 | `framing`, `review_crops` | Requested batch anchor and number of exported crops losing at least one third of the original area. |
 | `online_captions` | Sampled entries that returned a usable online description. A zero count does not imply zero network attempts if online analysis was enabled. |
 | `repeats`, `steps` | Dataset repetition factor and proposed training steps. They are separate controls. |
@@ -82,7 +85,7 @@ python main.py --mode demo --framing top
 python main.py --mode prepare --photo-dir data/photos/portraits --style portrait --framing top
 ```
 
-The `demo`, `prepare` and catalog `train` commands accept `--framing center|top|bottom|left|right`. The default is `center`. Python callers can run `agent.preview_framing(folder, framing="top")` for up to six `(PIL.Image, details)` pairs, then pass the same `framing` argument to `train_from_folder`. Preview scans the folder again each time. It does not call the online analysis service.
+The `demo`, `prepare` and catalog `train` commands accept `--framing center|top|bottom|left|right|bucket`. The default is `center`. Python callers can run `agent.preview_framing(folder, framing="top")` for up to six `(PIL.Image, details)` pairs, then pass the same `framing` argument to `train_from_folder`. Preview scans the folder again each time. It does not call the online analysis service.
 
 `framing.json` uses the final JPEG stem as its key. No source paths or captions are included. For a portrait exported as `0000.jpg` with a top anchor:
 
@@ -115,7 +118,13 @@ print(page.key, page.trigger, page.description)
 # page = page.save(description)
 ```
 
-`mode` can be `all`, `review` or `upscaled`. The query matches a numeric stem or part of the full caption. `page.at(index)` selects a zero-based position in the current results. `page.save(...)` returns a **new** snapshot. A stale snapshot raises `ValueError` if its file has changed. `page.original()` retrieves the initial description after the first edit.
+`mode` accepts `all`, `review`, `upscaled`, `similar`, `issues` or `needs_review`. The query matches a numeric stem or part of the full caption. `page.at(index)` selects a zero-based position in the current results. `page.save(...)` returns a **new** snapshot. A stale snapshot raises `ValueError` if its file has changed. `page.original()` retrieves the initial description after the first edit.
+
+### V7 options
+
+`train_from_folder` accepts `inherit=True`, `overrides=True`, `duplicates=True`, `caption_mode="template"` and `exposures=0`. Pass `caption_mode="local"` for installed offline drafts. Set `use_ai=True` only to opt into the configured online backend. The CLI has no online caption flag.
+
+The export-time snapshot `report["export_status"]` counts `clean`, `stale_crop` and `unreviewed`. After editing, check `page.status` for live state. Unlinked runs report `unlinked`, and substituted JPEGs in linked runs report `image_changed`. To reframe a linked square, use `page = page.recrop("top")`, inspect `page.image()` and explicitly save. See the [V7 guide](v7.md) for batch safeguards and evaluation files.
 
 ### Optional catalog
 

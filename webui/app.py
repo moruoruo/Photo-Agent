@@ -9,6 +9,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from agent.agent_core import AgentCore
 from webui.train_page import create_train_page
+from webui.eval_page import create_eval_page
 from webui.review_page import create_review_page
 from webui.skill_page import create_skill_page
 from webui.generate_page import create_generate_page
@@ -313,7 +314,7 @@ def create_app(agent: AgentCore = None):
             <div style="text-align:center;padding:20px 0 8px;">
                 <h1 style="font-size:2.4rem;font-weight:400;margin:0;letter-spacing:0.06em;color:#e8e0d4;">Photo Agent</h1>
                 <p style="color:#7a7264;font-size:0.85rem;letter-spacing:0.15em;text-transform:uppercase;margin:8px 0 0;font-weight:300;">
-                    From curated photos to LoRA datasets · 从选片到训练集
+                    V7 · Photography LoRA · 选片、复核与风格盲评
                 </p>
             </div>
             """,
@@ -358,6 +359,8 @@ def create_app(agent: AgentCore = None):
             with gr.TabItem("Review · 标注", id="review") as review_tab:
                 create_review_page(agent, review_tab)
 
+            with gr.TabItem("Evaluate · 盲评", id="evaluate"):
+                create_eval_page(agent)
             with gr.TabItem("Generate", id="generate"):
                 history_gallery = create_generate_page(agent)
 

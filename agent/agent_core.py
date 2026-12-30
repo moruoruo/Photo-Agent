@@ -9,7 +9,9 @@ import logging
 from pathlib import Path
 from typing import Optional
 from PIL import Image
-from trainer.framing import ANCHORS, frame_image
+from trainer.framing import MODES, frame_image
+from trainer import memory, drafts
+import sqlite3
 
 from database.sqlite_manager import SQLiteManager
 
@@ -195,7 +197,7 @@ class AgentCore:
 
     def preview_framing(self, folder_path, framing="center"):
         """Render up to six decodable files in export order without writing a kit."""
-        if framing not in ANCHORS:
+        if framing not in MODES:
             raise ValueError("Unknown framing / 无效裁剪方向")
         photos = self.scan_folder(self.source_folder(folder_path))
         proofs = []
@@ -215,8 +217,9 @@ class AgentCore:
                            trigger_word: str = None, photo_count: int = 30,
                            use_ai: bool = False, on_step=None,
                            pre_scanned=None, use_all_photos=True, model_type=None,
-                           framing: str = "center") -> dict:
-        """Build one isolated training kit. No trainer or GPU process is launched."""
+                           framing: str = "center", inherit=True, overrides=True,
+                           duplicates=True, caption_mode="template", exposures=0) -> dict:
+        """Build one isolated training kit. Local drafts may use a GPU. No training is launched."""
         import json
         import re
         import tempfile
@@ -227,7 +230,7 @@ class AgentCore:
             if on_step:
                 on_step(msg, pct)
 
-        if framing not in ANCHORS:
+        if framing not in MODES:
             return {"error": "Unknown framing / 无效裁剪方向"}
         try:
             source = self.source_folder(folder_path) if pre_scanned is None else Path(folder_path).resolve()
@@ -261,50 +264,17 @@ class AgentCore:
         if not total_found:
             return {"error": "No readable images / 没有可用照片"}
         results = {"style": style_name, "trigger_word": trigger_word, "folder": str(source), "steps": {}}
-        if use_ai and not self.api_keys.get("deepseek", {}).get("api_key"):
+        service = self.api_keys.get("deepseek", {})
+        if use_ai:
+            caption_mode = "online"
+        if caption_mode not in {"local", "online", "template"}:
+            return {"error": "Unknown caption mode"}
+        if caption_mode == "online" and not service.get("api_key"):
             return {"error": "Configure a vision API key or turn off online analysis / 请关闭在线分析或配置密钥"}
-
-        # Optional remote analysis uses a subset, other photos use a local template.
-        deepseek_key = self.api_keys.get("deepseek", {}).get("api_key", "")
-        api_base = self.api_keys.get("deepseek", {}).get("api_base", "https://api.deepseek.com/v1")
-
-        if use_ai and deepseek_key and total_found > 0:
-            # 检查是否已有预分析结果
-            has_analysis = any(p.get("ai_analyzed") for p in photo_info[:5])
-
-            if not has_analysis:
-                # 前 10% 照片参与 AI 风格描述学习
-                sample_size = min(max(int(total_found * 0.1), 30), 500)
-                sample_size = min(sample_size, total_found)
-                sample = photo_info[:sample_size]
-                step(f"AI 分析前 {sample_size} 张（前 {int(sample_size/total_found*100)}%）...", 35)
-
-                # 给样本照片逐张评分+描述
-                ai_scored = self._ai_score_and_caption(
-                    sample, style_name, sample_size,
-                    deepseek_key, api_base,
-                    lambda c, t: step(f"AI分析: {c}/{t}", 42 + int(13 * c / t))
-                )
-
-                # 合并结果回全量数据
-                ai_map = {p["file_path"]: p for p in ai_scored}
-                for p in photo_info:
-                    if p["file_path"] in ai_map:
-                        p["ai_score"] = ai_map[p["file_path"]].get("ai_score", p["score"])
-                        p["caption"] = ai_map[p["file_path"]].get("caption", "")
-                        p["ai_analyzed"] = bool(p.get("caption"))
-                    else:
-                        p["ai_score"] = p["score"]
-                        p["caption"] = f"{style_name} style photo, high quality"
-                        p["ai_analyzed"] = False
-            else:
-                step("AI 分析结果已就绪，直接使用", 55)
-        else:
-            step("跳过 AI 分析", 55)
-            for p in photo_info:
-                p["ai_score"] = p["score"]
-                p["caption"] = p.get("caption") or f"{style_name} style photo"
-                p["ai_analyzed"] = False
+        if framing == "bucket" and model != "SDXL":
+            return {"error": "Bucket mode requires SDXL"}
+        if not 0 <= exposures <= 100:
+            return {"error": "Invalid target exposure count"}
 
         # 全量模式：使用所有照片
         if use_all_photos:
@@ -323,6 +293,13 @@ class AgentCore:
 
         root.mkdir(parents=True, exist_ok=True)
         run = Path(tempfile.mkdtemp(prefix="run_", dir=root))
+        notices = []
+        try:
+            memory.plan(selected, root, style_name, framing, inherit, overrides)
+        except (OSError, ValueError, sqlite3.Error):
+            notices.append("Memory unavailable / 继承库不可用，已独立导出")
+            inherit = False
+            memory.plan(selected, root, style_name, framing, False, False)
         for item in selected:
             description = item.get("caption") or f"{style_name} style photo"
             item["caption"] = f"{trigger_word}, {description}"
@@ -332,6 +309,8 @@ class AgentCore:
         count = prepared["prepared"]
         if not count:
             return {"error": "No images could be decoded / 无法解码所选照片"}
+        files = prepared["files"]
+        drafts.prepare(files, trigger_word, caption_mode, service, notices, step)
         results["steps"]["caption"] = {"count": count}
         results["steps"]["preparation"] = prepared
         repeat = 1 if count >= 500 else (2 if count >= 100 else 5)
@@ -339,13 +318,22 @@ class AgentCore:
                                             str(run), repeat_count=repeat, move_staged=True)
         results["steps"]["kohya_format"] = kohya
         prepared["img_dir"] = kohya["image_folder"]
+        if duplicates:
+            memory.similar(files)
+        if inherit:
+            try:
+                memory.register(run, style_name, files)
+            except (OSError, ValueError, sqlite3.Error):
+                notices.append("Memory unavailable / 未保存原片关联")
+                inherit = False
         step("Writing configuration / 正在生成配置", 95)
         checkpoint = self.config.get("generation", {}).get("model_id", "")
         generator = ConfigGenerator(checkpoint=checkpoint)
-        steps = min(2000, max(500, count * 2))
+        steps = round(count * exposures) if exposures else min(2000, max(500, count * 2))
+        steps = max(1, steps)
         config = generator.generate(style_name, trigger_word, kohya["train_dir"],
                                     str(run / "output"), model_type=model,
-                                    train_steps=steps, learning_rate=training.get("default_lr", 1e-4))
+                                    train_steps=steps, bucket=framing == "bucket", learning_rate=training.get("default_lr", 1e-4))
         results["steps"]["config"] = {"path": config}
         kohya_path = Path(training.get("kohya_ss_path", "tools/kohya_ss")).resolve()
         command = generator.generate_training_command(config, str(kohya_path), model)
@@ -373,112 +361,29 @@ class AgentCore:
                   "framing": framing, "review_crops": sum(f["review"] for f in frames.values()),
                   "skipped": scanned - total_found + prepared["skipped"],
                   "upscaled_candidates": sum(f["upscaled"] for f in frames.values()),
-                  "online_captions": sum(bool(p.get("ai_analyzed")) for p in selected),
+                  "online_captions": sum(f["caption_source"] == "online" for f in frames.values()),
+                  "local_captions": sum(f["caption_source"] == "local" for f in frames.values()),
+                  "providers": sorted({f["provider"] for f in frames.values() if "provider" in f}),
+                  "similar": sum("similar_to" in f for f in frames.values()),
+                  "inherit": inherit, "notices": notices,
+                  "exposures_per_photo": round(steps / count, 2),
+                  "export_status": {k: sum(f["status"] == k for f in frames.values())
+                                    for k in ("clean", "unreviewed", "stale_crop")},
                   "repeats": repeat, "steps": steps, "missing": missing}
         (run / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
         results.update(report=report, run_dir=str(run))
         step("Dataset ready / 数据准备完成", 100)
         return results
 
-    def _ai_score_and_caption(self, photos, style, target_count, api_key, api_base,
-                               on_progress=None):
-        """
-        合并步骤：一次 API 调用同时完成评分 + 描述
-        图片压缩后发送，大图片先 resize 到 512px
-        """
-        import httpx
-        import base64
-        import json
-        import time
-        from io import BytesIO
-
-        scored = []
-        total = len(photos)
-        max_score_retries = 3
-
-        for i, photo in enumerate(photos):
-            ai_score = photo.get("score", 5.0)
-            caption = ""
-
-            for attempt in range(max_score_retries):
-                try:
-                    # 关键优化：压缩图片到 512KB 以内
-                    with Image.open(photo["file_path"]) as img:
-                        # 如果图片太大，先缩放到小尺寸再转 base64
-                        if max(img.size) > 1024:
-                            ratio = 1024 / max(img.size)
-                            new_size = (int(img.width * ratio), int(img.height * ratio))
-                            img = img.resize(new_size, Image.LANCZOS)
-
-                        buf = BytesIO()
-                        img.convert("RGB").save(buf, format="JPEG", quality=85)
-                        img_b64 = base64.b64encode(buf.getvalue()).decode("utf-8")
-
-                    prompt = (
-                        f"你是一位摄影评委。用JSON格式评价这张{style}照片。\n"
-                        f"{{'score': 1-10分, 'caption': '12字内中文描述画面内容'}}\n"
-                        f"只输出JSON。"
-                    )
-
-                    resp = httpx.post(
-                        f"{api_base}/chat/completions",
-                        headers={"Authorization": f"Bearer {api_key}",
-                                 "Content-Type": "application/json"},
-                        json={
-                            "model": "deepseek-vl2",
-                            "messages": [{"role": "user", "content": [
-                                {"type": "text", "text": prompt},
-                                {"type": "image_url",
-                                 "image_url": {"url": f"data:image/jpeg;base64,{img_b64}"}}
-                            ]}],
-                            "temperature": 0.1,
-                            "max_tokens": 128
-                        },
-                        timeout=120
-                    )
-
-                    content = resp.json()["choices"][0]["message"]["content"]
-                    try:
-                        data = json.loads(content)
-                        ai_score = float(data.get("score", 5.0))
-                        caption = data.get("caption", "")
-                    except:
-                        ai_score = photo.get("score", 5.0)
-                        caption = ""
-
-                    break
-
-                except Exception as e:
-                    wait = (2 ** attempt) * 2  # 指数退避: 2s, 4s, 8s
-                    if attempt < max_score_retries - 1:
-                        print(f"[AI评分] 第{i+1}张重试 {attempt+2}/{max_score_retries} ({wait}s): {e}")
-                        time.sleep(wait)
-                    else:
-                        ai_score = photo.get("score", 5.0)
-                        caption = ""
-
-            photo["ai_score"] = min(10, max(1, ai_score))
-            photo["caption"] = caption
-            scored.append(photo)
-
-            if on_progress:
-                on_progress(i + 1, total)
-
-            # 每张间隔 0.5s 避免限流（之前 1s 太慢）
-            time.sleep(0.5)
-
-        scored.sort(key=lambda x: -x["ai_score"])
-        return scored[:target_count]
-
     def train_skill_pipeline(self, style: str, photo_count: int = 25,
                               trigger_word: str = None,
-                              use_ai_score: bool = False, framing: str = "center") -> dict:
+                              use_ai_score: bool = False, framing: str = "center", **options) -> dict:
         """Prepare the existing catalog selection through the same kit exporter."""
         from trainer.photo_selector import PhotoSelector
         selector = PhotoSelector(self.db)
         selected = selector.select_by_style(style, photo_count, use_ai=False)
         result = self.train_from_folder(".", style, trigger_word,
-                                        pre_scanned=selected, use_ai=use_ai_score, framing=framing)
+                                        pre_scanned=selected, use_ai=use_ai_score, framing=framing, **options)
         if "error" not in result:
             with self.db.conn:
                 self.db.conn.executemany("UPDATE photos SET is_selected=1 WHERE file_path=?",

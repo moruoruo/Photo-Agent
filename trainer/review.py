@@ -4,14 +4,21 @@ import json
 import os
 from pathlib import Path
 import re
+import time
 import tempfile
+import sqlite3
+from io import BytesIO
+from uuid import uuid4
+
+from . import memory, drafts
+from .framing import ANCHORS, frame_image
 from threading import RLock
 
 from PIL import Image
 
 
 _WRITE_LOCK = RLock()
-_FILTERS = {"all", "review", "upscaled"}
+_FILTERS = {"all", "review", "upscaled", "needs_review", "similar", "issues"}
 _MAX_BYTES = 65536
 
 
@@ -60,8 +67,16 @@ def _write(path, text):
     temp = Path(stream.name)
     try:
         with stream:
-            stream.write(text.encode("utf-8"))
-        os.replace(temp, path)
+            stream.write(text if isinstance(text, bytes) else text.encode("utf-8"))
+        # Indexers on Windows sometimes keep a newly written file open briefly.
+        for delay in (0.02, 0.05, 0.1, 0.2, None):
+            try:
+                os.replace(temp, path)
+                break
+            except PermissionError:
+                if delay is None or os.name != "nt":
+                    raise
+                time.sleep(delay)
     finally:
         temp.unlink(missing_ok=True)
 
@@ -77,6 +92,23 @@ def _body(text, trigger):
     return text
 
 
+def _records(kit, key=None):
+    try:
+        return memory.lookup(kit, key)
+    except (OSError, ValueError, sqlite3.Error):
+        return {}
+
+
+def _status(row, text, image_hash):
+    if not row:
+        return "unlinked"
+    if row["jpeg"] != image_hash:
+        return "image_changed"
+    if row["status"] == "stale_crop":
+        return "stale_crop"
+    return row["status"] if row["saved"] == text else "unreviewed"
+
+
 @dataclass(frozen=True)
 class Review:
     kit: Path
@@ -86,6 +118,8 @@ class Review:
     ids: tuple
     position: int
     snapshot: str
+    image_hash: str = ""
+    status: str = "unlinked"
 
     @classmethod
     def open(cls, root, name, mode="all", query=""):
@@ -103,15 +137,24 @@ class Review:
         frames = json.loads(record.read_text("utf-8")) if record.exists() else {}
         if not isinstance(frames, dict) or not all(isinstance(v, dict) for v in frames.values()):
             raise ValueError("Invalid framing.json / 裁剪记录无效")
+        records = _records(kit) if mode == "needs_review" else {}
         ids = []
         for jpg in folder.glob("*.jpg"):
             if not re.fullmatch(r"[0-9]{4,}", jpg.stem) or not jpg.is_file():
                 continue
-            if mode != "all" and not frames.get(jpg.stem, {}).get(mode):
+            frame = frames.get(jpg.stem, {})
+            if mode in ("review", "upscaled") and not frame.get(mode):
+                continue
+            if mode == "similar" and not frame.get("similar_to"):
                 continue
             _local(jpg)
             caption = _local(jpg.with_suffix(".txt"))
             if not caption.is_file():
+                continue
+            if mode == "needs_review" and (_status(records.get(jpg.stem), _read(caption),
+                                                   memory.fingerprint(jpg)) == "clean"):
+                continue
+            if mode == "issues" and not drafts.warnings(_body(_read(caption), report["trigger"])):
                 continue
             if needle and needle not in jpg.stem and needle not in _read(caption).casefold():
                 continue
@@ -140,7 +183,13 @@ class Review:
         if not 0 <= position < len(self.ids):
             raise ValueError("End of selection / 已到当前范围边界")
         page = replace(self, position=position)
-        return replace(page, snapshot=_read(page.path))
+        text = _read(page.path)
+        record = _local(self.kit / "framing.json")
+        frames = json.loads(record.read_text("utf-8")) if record.exists() else {}
+        row = _records(self.kit, page.key).get(page.key)
+        image_hash = memory.fingerprint(_local(page.path.with_suffix(".jpg")))
+        return replace(page, snapshot=text, frames=frames, status=_status(row, text, image_hash),
+                       image_hash=image_hash)
 
     def image(self):
         with Image.open(_local(self.folder / f"{self.key}.jpg")) as source:
@@ -155,8 +204,8 @@ class Review:
             raise ValueError("No backup yet / 尚未修改，无备份")
         return _body(_read(self.backup), self.trigger)
 
-    def save(self, draft):
-        """Save a one-line description with a single leading trigger and first-edit backup."""
+    def normalize(self, draft):
+        """Validate one line and keep the current trigger exactly once."""
         body = draft.strip()
         while body:
             stripped = _body(body, self.trigger)
@@ -168,18 +217,138 @@ class Review:
         text = f"{self.trigger}, {body}"
         if len(text.encode("utf-8")) > _MAX_BYTES:
             raise ValueError("Caption too long / 标注过长")
+        return text
+
+    def verify(self):
+        if _read(self.path) != self.snapshot:
+            raise ValueError("Caption changed on disk. Reload first / 文件已被改动，请先重新载入")
+        jpg = _local(self.path.with_suffix(".jpg"))
+        if not jpg.is_file() or memory.fingerprint(jpg) != self.image_hash:
+            raise ValueError("Image changed or missing / 训练图已变化或缺失，请重新载入")
+
+    def check_editable(self):
+        if self.status == "image_changed":
+            raise ValueError("Image replaced / 训练图与导出记录不符，请重新导出")
+        if any(self.folder.glob("*.npz")):
+            raise ValueError("Training cache exists / 已有训练缓存，请另建数据包")
+
+    def backup_first(self):
+        backup = self.backup
+        backup.parent.mkdir(exist_ok=True)
+        if backup.exists():
+            _read(backup)
+        else:
+            _write(backup, self.snapshot)
+
+    def save(self, draft):
+        """Explicitly approve even an unchanged draft, when linked to a source."""
+        text = self.normalize(draft)
         with _WRITE_LOCK:
-            if _read(self.path) != self.snapshot:
-                raise ValueError("Caption changed on disk. Reload first / 文件已被改动，请先重新载入")
-            if not _local(self.path.with_suffix(".jpg")).is_file():
-                raise ValueError("Image missing / 对应图片已不存在")
-            if text == self.snapshot:
-                return self
-            backup = self.backup
-            backup.parent.mkdir(exist_ok=True)
-            if backup.exists():
-                _read(backup)  # Do not overwrite a caption if its backup is unreadable.
-            else:
-                _write(backup, self.snapshot)
-            _write(self.path, text)
-        return replace(self, snapshot=text)
+            self.verify()
+            self.check_editable()
+            if text != self.snapshot:
+                self.backup_first()
+                _write(self.path, text)
+            if self.status == "unlinked":
+                return self if text == self.snapshot else replace(self, snapshot=text)
+            memory.record(self, text, _body(text, self.trigger))
+            return self.at(self.position)
+
+    def recrop(self, anchor):
+        if anchor not in ANCHORS:
+            raise ValueError("Choose a square anchor / 请选择方裁方向")
+        with _WRITE_LOCK:
+            row = _records(self.kit, self.key).get(self.key)
+            if not row or self.frames[self.key].get("format") == "bucket":
+                raise ValueError("Requires linked square kit / 仅支持已关联原片的方裁包")
+            self.check_editable()
+            source = _local(Path(row["source"]))
+            if memory.fingerprint(source) != row["digest"]:
+                raise ValueError("Source changed / 原片已改变，请重新导出")
+            image, info = frame_image(source, anchor)
+            content = BytesIO()
+            image.save(content, format="JPEG", quality=95)
+            self.verify()
+            jpg = _local(self.path.with_suffix(".jpg"))
+            meta = _local(self.kit / "framing.json")
+            report = _local(self.kit / "report.json")
+            old = [p.read_bytes() for p in (jpg, meta, report)]
+            frames, summary = json.loads(old[1]), json.loads(old[2])
+            if frames[self.key] != self.frames[self.key]:
+                raise ValueError("Framing changed / 构图已变化，请重新载入")
+            frames[self.key].update(info, anchor=anchor, status="stale_crop")
+            summary["review_crops"] = sum(f["review"] for f in frames.values())
+            summary["upscaled_candidates"] = sum(f["upscaled"] for f in frames.values())
+            changed = []
+            try:
+                for path, data, backup in zip((jpg, meta, report), (content.getvalue(),
+                        json.dumps(frames, indent=2), json.dumps(summary, ensure_ascii=False, indent=2)), old):
+                    _write(path, data)
+                    changed.append((path, backup))
+                memory.record(self, self.snapshot, self.description, "stale_crop", info, anchor)
+            except Exception:
+                for path, backup in reversed(changed):
+                    _write(path, backup)
+                raise
+            return self.at(self.position)
+
+
+@dataclass(frozen=True)
+class Batch:
+    kit: Path
+    ids: tuple
+    find: str
+    replacement: str
+    changes: tuple
+
+    @classmethod
+    def preview(cls, page, find, replacement):
+        if not find or find == replacement:
+            raise ValueError("Enter a change / 请填写要改动的文字")
+        page.verify()
+        changes = []
+        for key in page.ids:
+            path = _local(page.folder / f"{key}.txt")
+            before = _read(path)
+            body = _body(before, page.trigger)
+            if find in body:
+                after = page.normalize(body.replace(find, replacement))
+                if before != after:
+                    changes.append((key, before, after))
+        if not changes:
+            raise ValueError("No changes / 当前范围无匹配")
+        return cls(page.kit, page.ids, find, replacement, tuple(changes))
+
+    def summary(self):
+        lines = [f"{len(self.changes)} changes / 将修改以下文件"]
+        lines.extend(f"{k}   {a}  →  {b}" for k, a, b in self.changes)
+        return "\n".join(lines)
+
+    def apply(self, page, undo=False):
+        """Preflight the whole selection before writing. Preserve a recovery manifest."""
+        if self.kit != page.kit or self.ids != page.ids:
+            raise ValueError("Selection changed / 请重新打开原来的范围")
+        with _WRITE_LOCK:
+            page.verify()
+            page.check_editable()
+            edits = []
+            for key, a, b in self.changes:
+                path = _local(page.folder / f"{key}.txt")
+                before, after = (b, a) if undo else (a, b)
+                if _read(path) != before:
+                    raise ValueError(f"{key} changed / 标注已改变，操作取消")
+                replace(page, position=self.ids.index(key), snapshot=before).backup_first()
+                edits.append((path, before, after))
+            backup = _local(page.kit / "caption_backups" / f"batch_{uuid4().hex}.json")
+            _write(backup, json.dumps({p.stem: a for p, a, _ in edits}, ensure_ascii=False))
+            done = []
+            try:
+                for path, before, after in edits:
+                    _write(path, after)
+                    done.append((path, before))
+            except Exception:
+                for path, before in reversed(done):
+                    _write(path, before)
+                raise
+            # Only explicit single-image saves promote new descriptions into memory.
+            return page.at(page.position)

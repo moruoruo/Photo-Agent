@@ -1,4 +1,4 @@
-"""Square framing in EXIF-corrected pixel coordinates, shared by preview and export."""
+"""Frame photographs in EXIF-corrected pixel coordinates, shared by preview and export."""
 from PIL import Image, ImageDraw, ImageOps
 
 
@@ -9,6 +9,9 @@ ANCHORS = {
     "left": (0.0, 0.5),
     "right": (1.0, 0.5),
 }
+
+
+MODES = (*ANCHORS, "bucket")
 
 
 def square_box(size, framing="center"):
@@ -23,10 +26,21 @@ def square_box(size, framing="center"):
 
 
 def frame_image(path, framing, target=1024, preview=False):
-    """Render one clean square or a side-by-side proof, plus geometry for the report."""
+    """Render a training image or a framing proof, plus geometry for the report."""
     with Image.open(path) as source:
         image = ImageOps.exif_transpose(source).convert("RGB")
     width, height = image.size
+    if framing == "bucket":
+        # Keep the source aspect ratio here. The external trainer decides the final bucket.
+        copy = image.copy()
+        copy.thumbnail((1536, 1536), Image.Resampling.LANCZOS)
+        copy.info.clear()
+        details = {"format": "bucket", "source_size": [width, height],
+                   "crop_box": [0, 0, width, height], "retained_percent": 100.0,
+                   "upscaled": False, "review": False, "export_size": list(copy.size)}
+        if preview:
+            copy.thumbnail((720, 360))
+        return copy, details
     box = square_box(image.size, framing)
     pixels = 360 if preview else target
     crop = image.resize((pixels, pixels), Image.Resampling.LANCZOS, box=box)

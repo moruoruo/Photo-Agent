@@ -1,6 +1,14 @@
 # Changelog
 
-## 0.1.0-rc.3 · Unreleased
+## [0.1.0-rc.7](https://github.com/moruoruo/Photo-Agent/releases/tag/v0.1.0-rc.7) · V7
+
+- Reuse approved captions across exports and flag changed framing. Remember a per-photo crop after confirmation.
+- Export aspect-preserving SDXL datasets, flag similar frames and set a target number of exposures per photo.
+- Draft descriptions from exported pixels with an optional local ONNX model or an opt-in compatible vision endpoint. Preview and undo bulk edits.
+- Export controlled ComfyUI graphs and compare one or two adapters against a base model in randomized trials.
+- Add a synthetic album replay and document local data retention and the limits of the tests in the [V7 guide](docs/v7.md).
+
+### Caption review · Included from the local rc.3 milestone
 
 - Added a local Review tab to compare an exported crop with its caption, then save and advance within a filtered selection.
 - Find pairs by number or caption text, narrow to heavy crops or upscaled inputs, and review older kits without a framing report in All mode.

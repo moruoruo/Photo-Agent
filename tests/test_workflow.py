@@ -129,7 +129,8 @@ class WorkflowTests(unittest.TestCase):
         root = Path(result["run_dir"])
         raw = (root / "framing.json").read_text("utf-8")
         self.assertNotIn("private", raw)
-        self.assertEqual(json.loads(raw), {"0000": stats})
+        self.assertEqual(json.loads(raw), {"0000": dict(stats, anchor="bottom", status="unreviewed",
+                                                          caption_source="template")})
         self.assertEqual(result["report"]["framing"], "bottom")
         with Image.open(next(root.rglob("*.jpg"))) as crop:
             self.assertGreater(crop.getpixel((512, 512))[2], 245)

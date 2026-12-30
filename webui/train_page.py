@@ -2,6 +2,7 @@
 from pathlib import Path
 import gradio as gr
 from PIL import Image
+from trainer import memory
 from trainer.demo import run_demo, sample_folder
 
 
@@ -23,15 +24,21 @@ def preview_view(agent, folder, framing):
     return f"{message}  ·  {framing}  ·  {len(gallery)} previews / 张预览", gallery
 
 
-def prepare_view(agent, demo, folder, style, trigger, model, online, progress, framing="center"):
+def prepare_view(agent, demo, folder, style, trigger, model, online, progress, framing="center",
+                 local=False, inherit=True, overrides=True, duplicates=True, exposures=0):
     def update(message, percent):
         progress(percent / 100, desc=message)
 
+    options = dict(caption_mode="local" if local else "template", duplicates=duplicates, exposures=exposures)
     if demo:
-        result = run_demo(agent, update, framing=framing)
+        result = run_demo(agent, update, framing=framing, **options)
+    elif local and online:
+        return "Choose one caption backend / 本地和联网标注请只选一种", [], "", "", "", {}
+
     else:
         result = agent.train_from_folder(folder.strip().strip('"'), style.strip(), trigger,
-                                         use_ai=online, on_step=update, model_type=model, framing=framing)
+                                         use_ai=online, on_step=update, model_type=model, framing=framing,
+                                         inherit=inherit, overrides=overrides, **options)
     if "error" in result:
         return result["error"], [], "", "", "", {}
     report = result["report"]
@@ -52,8 +59,13 @@ def prepare_view(agent, demo, folder, style, trigger, model, online, progress, f
         summary += "\nDemo shapes only / 示例色块仅用于核对流程。"
     if report["missing"]:
         summary += "\nBefore training / 训练前请检查 " + ", ".join(report["missing"])
-    if online and not demo:
-        summary += f'\nOnline captions / 在线标注 {report["online_captions"]}，其余为模板。'
+    counts = report["export_status"]
+    summary += (f'\n已确认 {counts["clean"]} · 构图变化 {counts["stale_crop"]} · 待审核 {counts["unreviewed"]}'
+                f' · 疑似重复 {report["similar"]} · 预计每图 {report["exposures_per_photo"]} 次'
+                f'\n本地草稿 {report["local_captions"]} · 在线草稿 {report["online_captions"]} '
+                + " ".join(report["providers"]))
+    for notice in report["notices"]:
+        summary += "\n" + notice
     config = Path(result["steps"]["config"]["path"]).read_text(encoding="utf-8")
     return summary, previews, str(run), result["training_command"], config, report
 
@@ -69,20 +81,37 @@ def create_train_page(agent):
         trigger = gr.Textbox(label="Trigger · 触发词", placeholder="Auto · 自动填写")
     framing = gr.Radio(choices=[("Center · 居中", "center"), ("Top · 靠上", "top"),
                                 ("Bottom · 靠下", "bottom"), ("Left · 靠左", "left"),
-                                ("Right · 靠右", "right")],
-                       value="center", label="Square framing · 批量裁剪方向",
+                                ("Right · 靠右", "right"), ("Bucket · 保留比例", "bucket")],
+                       value="center", label="Framing · 导出构图",
                        info="Top/bottom for portraits, left/right for landscapes. 竖幅可上下调整，横幅可左右调整。")
     preview = gr.Button("Preview framing · 预览构图（目录留空看示例）")
-    gr.Markdown("Left: crop outline · Right: result. 左侧金框为保留区域，右侧为裁剪效果。仅本地预览，最多 6 张。")
+    gr.Markdown("Global preview · 预览全局设置，最多 6 张，导出时可套用已确认的单张改裁。方裁显示金框和结果，Bucket 只显示全图。")
     proof_status = gr.Markdown("")
     proofs = gr.Gallery(label="Framing preview · 构图预览", columns=2, height=360,
                         object_fit="contain", interactive=False, visible=False)
+    local = gr.Checkbox(label="Offline English drafts · 使用本地模型生成英文草稿",
+                        info="Requires model setup · 需先安装可选依赖并运行 python download_caption_model.py",
+                        value=False)
     with gr.Accordion("Optional settings · 可选设置", open=False):
         model = gr.Dropdown(choices=["SDXL", ("FLUX (experimental)", "FLUX")],
                             value="SDXL", label="Base model · 底模")
-        online = gr.Checkbox(label="Online analysis · 允许向已配置的视觉 API 发送样本照片及风格名（最多 500 张，可能计费）",
-                             info="Sends up to 500 sampled images and the style name to the configured endpoint. Charges may apply.",
+        online = gr.Checkbox(label="Online analysis · 允许向已配置的视觉 API 发送导出后的训练图（最多 500 张，可能计费）",
+                             info="Sends up to 500 exported images to the configured endpoint. Charges may apply.",
                              value=False)
+        inherit = gr.Checkbox(label="Keep local history · 本机保存原片路径并复用同风格下已确认的标注", value=True)
+        overrides = gr.Checkbox(label="Reuse per-image framing · 沿用已确认的单张改裁方向", value=True)
+        duplicates = gr.Checkbox(label="Flag similar images · 标记疑似重复，不删除照片", value=True)
+        exposures = gr.Slider(0, 100, step=1, value=0, label="Target exposures per photo · 预计每图曝光次数，0 为自动")
+        with gr.Row():
+            confirmation = gr.Textbox(label="Forget all history · 输入 CLEAR 清空所有本机关联，保留已导出文件")
+            clear = gr.Button("Forget history · 清空所有关联")
+        def forget(value):
+            try:
+                return "", memory.clear(agent.config["training"]["output_dir"], value)
+            except (ValueError, OSError) as exc:
+                return "", str(exc)
+        clear.click(forget, [confirmation], [confirmation, gr.Textbox(label="History · 关联状态", interactive=False)],
+                    concurrency_id="caption_review", concurrency_limit=1, api_name=False)
     with gr.Row():
         demo_btn = gr.Button("Try 3 samples · 试跑三张示例图")
         prepare = gr.Button("Prepare dataset · 生成训练数据包", variant="primary")
@@ -104,16 +133,18 @@ def create_train_page(agent):
         message, images = preview_view(agent, path, anchor)
         return message, gr.update(value=images, visible=bool(images))
 
-    def local_demo(anchor="center", progress=gr.Progress()):
-        return prepare_view(agent, True, "", "", "", "SDXL", False, progress, anchor)
+    def local_demo(anchor="center", offline=False, progress=gr.Progress()):
+        return prepare_view(agent, True, "", "", "", "SDXL", False, progress, anchor, offline)
 
-    def run(path, name, word, base, ai, anchor="center", progress=gr.Progress()):
-        return prepare_view(agent, False, path, name, word, base, ai, progress, anchor)
+    def run(path, name, word, base, ai, anchor="center", offline=False, history=True, reuse=True,
+            similar=True, target=0, progress=gr.Progress()):
+        return prepare_view(agent, False, path, name, word, base, ai, progress, anchor, offline, history, reuse, similar, target)
 
     outputs = [status, gallery, location, command, config, report]
     pending = preview.click(preview_crops, inputs=[folder, framing], outputs=[proof_status, proofs])
     for control in (folder, framing):
         control.input(lambda: ("", gr.update(value=[], visible=False)), inputs=[],
                       outputs=[proof_status, proofs], cancels=[pending], queue=False)
-    demo_btn.click(local_demo, inputs=[framing], outputs=outputs)
-    prepare.click(run, inputs=[folder, style, trigger, model, online, framing], outputs=outputs)
+    demo_btn.click(local_demo, inputs=[framing, local], outputs=outputs)
+    prepare.click(run, inputs=[folder, style, trigger, model, online, framing, local, inherit, overrides,
+                               duplicates, exposures], outputs=outputs)
