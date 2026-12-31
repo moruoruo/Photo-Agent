@@ -45,7 +45,7 @@ class ExportTests(unittest.TestCase):
     def test_inherit_by_bytes_only_and_keep_new_trigger(self):
         first, _ = self.export()
         first.save("a tram")
-        self.source_file.rename(self.source / "renamed.png")
+        self.source_file.rename(self.source / "zz-renamed.png")
         Image.new("RGB", (640, 480), "yellow").save(self.source_file)
         later, report = self.export(trigger_word="changed")
         self.assertEqual(report["export_status"], dict(clean=1, stale_crop=0, unreviewed=1))
@@ -53,7 +53,7 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(Review.open(self.kits, later.kit.name, "needs_review").ids, ("0000",))
         self.assertEqual(self.export(style="new")[1]["export_status"]["clean"], 0)
         self.assertEqual(self.export(inherit=False)[0].status, "unlinked")
-        self.assertNotIn("renamed.png", (later.kit / "framing.json").read_text("utf-8"))
+        self.assertNotIn("zz-renamed.png", (later.kit / "framing.json").read_text("utf-8"))
 
     def test_stale_crop_confirm_and_override(self):
         original = self.source_file.read_bytes()

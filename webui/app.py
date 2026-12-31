@@ -314,7 +314,7 @@ def create_app(agent: AgentCore = None):
             <div style="text-align:center;padding:20px 0 8px;">
                 <h1 style="font-size:2.4rem;font-weight:400;margin:0;letter-spacing:0.06em;color:#e8e0d4;">Photo Agent</h1>
                 <p style="color:#7a7264;font-size:0.85rem;letter-spacing:0.15em;text-transform:uppercase;margin:8px 0 0;font-weight:300;">
-                    V7 · Photography LoRA · 选片、复核与风格盲评
+                    0.1.0 · Photography LoRA · 选片、复核与风格盲评
                 </p>
             </div>
             """,

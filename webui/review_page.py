@@ -16,7 +16,10 @@ def _display(page, message):
     summary.append(frame.get("anchor", ""))
     if frame.get("similar_to"):
         summary.append(f'近似 / similar to {frame["similar_to"]}')
-    summary.extend(warnings(page.description))
+    if page.snapshot.strip() == page.trigger:
+        summary.append("Trigger only · 仅触发词")
+    else:
+        summary.extend(warnings(page.description))
     if "retained_percent" in frame:
         summary.append(f'Kept / 保留 {frame["retained_percent"]}%')
     if frame.get("review"):

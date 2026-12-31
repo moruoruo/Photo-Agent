@@ -8,7 +8,7 @@ import os
 import shutil
 from pathlib import Path
 from typing import List, Callable
-from trainer.framing import frame_image
+from trainer.framing import frame_image, save_jpeg
 
 
 class DataPreparer:
@@ -39,7 +39,7 @@ class DataPreparer:
                 dst_img = os.path.join(img_dir, f"{i:05d}.jpg")
                 anchor = photo.get("anchor", framing)
                 crop, details = frame_image(src_img, anchor, target_size)
-                crop.save(dst_img, quality=95)
+                save_jpeg(crop, dst_img)
 
                 # 复制对应的 caption 文件
                 if txt_path and os.path.exists(txt_path):

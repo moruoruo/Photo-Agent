@@ -11,7 +11,7 @@ from io import BytesIO
 from uuid import uuid4
 
 from . import memory, drafts
-from .framing import ANCHORS, frame_image
+from .framing import ANCHORS, frame_image, save_jpeg
 from threading import RLock
 
 from PIL import Image
@@ -154,8 +154,10 @@ class Review:
             if mode == "needs_review" and (_status(records.get(jpg.stem), _read(caption),
                                                    memory.fingerprint(jpg)) == "clean"):
                 continue
-            if mode == "issues" and not drafts.warnings(_body(_read(caption), report["trigger"])):
-                continue
+            if mode == "issues":
+                text = _read(caption)
+                if text.strip() == report["trigger"] or not drafts.warnings(_body(text, report["trigger"])):
+                    continue
             if needle and needle not in jpg.stem and needle not in _read(caption).casefold():
                 continue
             ids.append(jpg.stem)
@@ -242,6 +244,9 @@ class Review:
 
     def save(self, draft):
         """Explicitly approve even an unchanged draft, when linked to a source."""
+        if self.snapshot.strip() == self.trigger and draft.strip() in ("", self.trigger):
+            self.verify()
+            return self  # Pure-trigger experiments never promote an empty history entry.
         text = self.normalize(draft)
         with _WRITE_LOCK:
             self.verify()
@@ -267,7 +272,7 @@ class Review:
                 raise ValueError("Source changed / 原片已改变，请重新导出")
             image, info = frame_image(source, anchor)
             content = BytesIO()
-            image.save(content, format="JPEG", quality=95)
+            save_jpeg(image, content)
             self.verify()
             jpg = _local(self.path.with_suffix(".jpg"))
             meta = _local(self.kit / "framing.json")

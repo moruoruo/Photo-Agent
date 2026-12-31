@@ -1,5 +1,30 @@
 """Frame photographs in EXIF-corrected pixel coordinates, shared by preview and export."""
-from PIL import Image, ImageDraw, ImageOps
+from io import BytesIO
+from PIL import Image, ImageCms, ImageDraw, ImageOps
+
+
+def color_managed(source):
+    """Apply orientation and embedded color transform before metadata removal."""
+    profile = source.info.get("icc_profile")
+    pixels = ImageOps.exif_transpose(source)
+    if profile:
+        try:
+            src = ImageCms.ImageCmsProfile(BytesIO(profile))
+            mode = pixels.mode if pixels.mode in ("CMYK", "L", "LAB") else "RGB"
+            result = ImageCms.profileToProfile(pixels.convert(mode), src,
+                                               ImageCms.createProfile("sRGB"), outputMode="RGB")
+            result.info.clear()
+            return result, "converted_srgb"
+        except (ImageCms.PyCMSError, OSError, TypeError, ValueError, OverflowError):
+            pass
+    result = pixels.convert("RGB")
+    result.info.clear()
+    return result, "invalid_icc" if profile else "assumed_srgb"
+
+
+def save_jpeg(image, output):
+    image.save(output, format="JPEG", quality=95, subsampling=0)
+
 
 
 ANCHORS = {
@@ -28,14 +53,14 @@ def square_box(size, framing="center"):
 def frame_image(path, framing, target=1024, preview=False):
     """Render a training image or a framing proof, plus geometry for the report."""
     with Image.open(path) as source:
-        image = ImageOps.exif_transpose(source).convert("RGB")
+        image, color = color_managed(source)
     width, height = image.size
     if framing == "bucket":
         # Keep the source aspect ratio here. The external trainer decides the final bucket.
         copy = image.copy()
         copy.thumbnail((1536, 1536), Image.Resampling.LANCZOS)
         copy.info.clear()
-        details = {"format": "bucket", "source_size": [width, height],
+        details = {"color": color, "format": "bucket", "source_size": [width, height],
                    "crop_box": [0, 0, width, height], "retained_percent": 100.0,
                    "upscaled": False, "review": False, "export_size": list(copy.size)}
         if preview:
@@ -47,6 +72,7 @@ def frame_image(path, framing, target=1024, preview=False):
     crop.info.clear()
     short, long = sorted(image.size)
     details = {
+        "color": color,
         "source_size": [width, height],
         "crop_box": list(box),
         "retained_percent": round(short / long * 100, 1),

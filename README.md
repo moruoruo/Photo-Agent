@@ -10,15 +10,17 @@
 
 *From an earlier project experiment. Same prompt and seed (777), without LoRA on the left and with LoRA on the right. Look at the awning, lanterns and shadows. This shows a change in output, not a quality score. The illustrated weights are not included.*
 
-## V7 · Review only what changed
+## 0.1.0 · Compare the same scene across training stages
 
 Approve captions once in **Review**. Add photos, move files or change the trigger and export again under the same style. Open **Needs review** to find new frames and changed crops. Photo-Agent matches original file content, so renumbering the kit will not shuffle your edits.
 
 - Keep the full frame with SDXL buckets or adjust a single square crop. Inspect similar shots before training.
 - Start with optional offline English drafts. Preview bulk corrections and undo the last batch.
-- Compare one or two LoRAs against a baseline in **Evaluate**. Lock scenes and seeds, then rate randomized pairs before revealing the settings.
+- Convert tagged photographs to sRGB before export. Preserve approved square framing and full-frame captions separately.
+- Prepare early, middle and late snapshots with an optional [SDXL training check](docs/guide.md#training). Choose a trigger-only set to test caption effects.
+- Compare up to three LoRAs with base images both with and without the trigger in **Evaluate**. Use reference photos, score each image once, and resume after a restart. Existing PNGs can be imported as one anonymous panel.
 
-[Setup and limits](docs/v7.md) · [Try Review with three samples](docs/caption-review.md) · [Reproduce the 200-photo test](tests/replay_album.py)
+[Setup and limits](docs/guide.md) · [Try Review with three samples](docs/caption-review.md) · [Reproduce the 200-photo test](tests/replay_album.py)
 
 ## Preview the framing before export
 

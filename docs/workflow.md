@@ -120,11 +120,11 @@ print(page.key, page.trigger, page.description)
 
 `mode` accepts `all`, `review`, `upscaled`, `similar`, `issues` or `needs_review`. The query matches a numeric stem or part of the full caption. `page.at(index)` selects a zero-based position in the current results. `page.save(...)` returns a **new** snapshot. A stale snapshot raises `ValueError` if its file has changed. `page.original()` retrieves the initial description after the first edit.
 
-### V7 options
+### Export options
 
-`train_from_folder` accepts `inherit=True`, `overrides=True`, `duplicates=True`, `caption_mode="template"` and `exposures=0`. Pass `caption_mode="local"` for installed offline drafts. Set `use_ai=True` only to opt into the configured online backend. The CLI has no online caption flag.
+`train_from_folder` accepts `inherit=True`, `overrides=True`, `duplicates=True`, `caption_mode="template"` and `exposures=0`. Pass `caption_mode="local"` for installed offline drafts or `caption_mode="trigger"` for the exact trigger alone. Set `use_ai=True` only to opt into the configured online backend. The CLI has no online caption flag.
 
-The export-time snapshot `report["export_status"]` counts `clean`, `stale_crop` and `unreviewed`. After editing, check `page.status` for live state. Unlinked runs report `unlinked`, and substituted JPEGs in linked runs report `image_changed`. To reframe a linked square, use `page = page.recrop("top")`, inspect `page.image()` and explicitly save. See the [V7 guide](v7.md) for batch safeguards and evaluation files.
+The export-time snapshot `report["export_status"]` counts `clean`, `stale_crop` and `unreviewed`. After editing, check `page.status` for live state. Unlinked runs report `unlinked`, and substituted JPEGs in linked runs report `image_changed`. To reframe a linked square, use `page = page.recrop("top")`, inspect `page.image()` and explicitly save. See the [workflow guide](guide.md) for batch safeguards and evaluation files.
 
 ### Optional catalog
 

@@ -8,7 +8,8 @@ Photo-Agent is designed for one trusted user on a local machine. The UI accepts 
 | Framing preview | Local only. The browser and Gradio cache can contain thumbnails of the entire original, including areas outside the crop. The per-image framing JSON contains dimensions and crop geometry but no source names. |
 | Local history | Enabled for regular exports by default. The training root’s `.photoagent.sqlite3` contains original paths, content fingerprints, geometry and text. Disable with `--no-memory`. CLEAR removes history rows, leaving kits and backups on disk. |
 | Local drafts | The setup script downloads pinned files from Hugging Face. Inference uses local exported images after installation. |
-| Evaluate | Plans, prompts, model names, PNGs and votes stay under `data/evaluations/`. Optional rendering sends the graph to a loopback ComfyUI server, which can keep its own copies. |
+| External SDXL | Only use trusted training scripts, environments and TOML files. The optional launcher executes the trainer only with `--execute`. It records local input hashes, device details, config and output metadata. |
+| Evaluate | Plans, prompts, model names, PNGs, imported files, reference thumbnails, experiment labels and votes stay under `data/evaluations/`. Optional rendering sends the graph to a loopback ComfyUI server, which can keep its own copies. |
 | Caption review | Local review reads exported pairs and saves edited descriptions to kit TXT files. First-edit backups in `caption_backups/` may contain private text. The browser and Gradio cache may hold training previews. |
 | Catalog and generation | SQLite can store original paths, camera and capture details, prompts and generation history. Logs and the Gradio cache can contain sensitive material. |
 | Optional analysis | When selected, up to 500 exported JPEGs with a fixed captioning prompt may be sent to the configured vision endpoint. Requests may incur a charge. Compatibility is provider-dependent. |

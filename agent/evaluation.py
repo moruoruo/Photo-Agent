@@ -25,7 +25,7 @@ def _json(path, value):
     _write(_local(path), json.dumps(value, ensure_ascii=False, indent=2))
 
 
-def _spec(checkpoint, adapter, second, trigger, prompts, seeds, weights):
+def _spec(checkpoint, adapter, second, trigger, prompts, seeds, weights, third="", grouped=False):
     scenes = list(dict.fromkeys(p.strip() for p in prompts.splitlines() if p.strip()))
     seeds = list(dict.fromkeys(int(s) for s in seeds.replace(",", " ").split()))
     weights = list(dict.fromkeys(float(w) for w in weights.replace(",", " ").split()))
@@ -33,25 +33,27 @@ def _spec(checkpoint, adapter, second, trigger, prompts, seeds, weights):
             or any(not 0 <= s < 2**32 for s in seeds) or any(len(p) > 500 for p in scenes)):
         raise ValueError("Check prompts, seeds and positive weights / 请检查提示词、种子、权重")
     models = [_name(adapter.strip())]
-    if second.strip():
-        if second.strip() == models[0]:
-            raise ValueError("Choose different LoRAs / 请用不同的 LoRA")
-        models.append(_name(second.strip()))
-    if len(scenes) * len(seeds) * (1 + len(models) * len(weights)) > 240:
-        raise ValueError("Maximum 240 images / 请拆分至每组最多 240 张")
+    for extra in (second.strip(), third.strip()):
+        if extra:
+            if extra.casefold() in {m.casefold() for m in models}:
+                raise ValueError("Choose different LoRAs / 请用不同的 LoRA")
+            models.append(_name(extra))
+    size = 1 + len(models) * len(weights) + int(grouped and bool(trigger.strip()))
+    if len(scenes) * len(seeds) * size > 240 or (grouped and size > 8):
+        raise ValueError("Max 8 versions per group, 240 images total / 每组最多 8 版，合计最多 240 张")
     return dict(checkpoint=_name(checkpoint.strip()), trigger=trigger.strip(),
                 models=models, scenes=scenes, seeds=seeds, weights=weights)
 
 
-def _jobs(spec):
+def _jobs(spec, grouped=False):
     jobs, pairs = {}, []
     template = Path(__file__).resolve().parents[1] / "config/workflows/sdxl_workflow.json"
     engine = Generator(None, {"comfyui": {"workflow_template": str(template)}})
     for scene, seed in product(spec["scenes"], spec["seeds"]):
         prompt = ", ".join(filter(None, [spec["trigger"], scene]))
-        def add(model, weight):
+        def add(model, weight, text=prompt):
             key = f"trial_{len(jobs):04}"
-            params = dict(seed=seed, prompt=prompt, negative_prompt="", sampler="euler",
+            params = dict(seed=seed, prompt=text, negative_prompt="", sampler="euler",
                           steps=30, cfg_scale=7.0, width=1024, height=1024, skill_weights={"test": weight})
             skills = [{"name": "test", "lora_path": model}] if model else []
             graph = engine._prepare_workflow(params, skills)
@@ -59,6 +61,14 @@ def _jobs(spec):
             graph["9"]["inputs"]["filename_prefix"] = key
             jobs[key] = dict(scene=scene, seed=seed, model=model, weight=weight, graph=graph)
             return key
+        if grouped:
+            group = [add("", 0, scene)]
+            if spec["trigger"]:
+                group.append(add("", 0))
+            for model, weight in product(spec["models"], spec["weights"]):
+                group.append(add(model, weight))
+            pairs.append(group)
+            continue
         baseline = add("", 0)
         for weight in spec["weights"]:
             first = add(spec["models"][0], weight)

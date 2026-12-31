@@ -1,6 +1,6 @@
 # Photo-Agent
 
-[![Offline preparation](https://github.com/moruoruo/Photo-Agent/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/moruoruo/Photo-Agent/actions/workflows/tests.yml) · [更新记录](CHANGELOG.md) · [下载预发布版](https://github.com/moruoruo/Photo-Agent/releases)
+[![Offline preparation](https://github.com/moruoruo/Photo-Agent/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/moruoruo/Photo-Agent/actions/workflows/tests.yml) · [更新记录](CHANGELOG.md) · [下载正式版](https://github.com/moruoruo/Photo-Agent/releases)
 
 [English](README.md) · [摄影师操作指南](docs/field-guide.md) · [开发者接入](docs/workflow.md) · [参与贡献](CONTRIBUTING.md)
 
@@ -10,15 +10,17 @@
 
 *项目早期实验留档。同一提示词、同一随机种子 777。左图未加载 LoRA，右图加载了 LoRA。可以比较灯笼、遮棚和暗部变化。这组图只展示输出差异，不能据此判定哪一版更好。演示权重未随仓库发布。*
 
-## V7 · 第二轮只复核有变化的照片
+## 0.1.0 · 对比同一场景在不同训练阶段的效果
 
 假设你已逐张确认 200 张照片。删掉 3 张，补拍 10 张，再改 5 张构图。重新导出时保持风格名一致，在 **标注 → 待审核与构图变化** 打开所选，就能集中看这 15 张。这个例子可以用[合成图回放脚本](tests/replay_album.py)复现。
 
 - **构图**　可导出保留比例的 SDXL 分桶数据，也能只改一张方裁图。相似照片只标记，是否剔除由你决定。
 - **标注**　可用本地模型为导出图生成英文草稿。批量替换先看预览，支持撤销。逐张点击保存后，下次按原片内容匹配，换文件名或换触发词也能沿用描述。
-- **盲评**　输入没训练过的场景，固定种子，比较底模和一到两版 LoRA。先选更像自己风格的一侧，再看权重与题材泄漏统计。
+- **色彩**　先按内嵌 ICC 转到 sRGB。方裁和全图可分别保存标注。切回方裁时恢复已确认的单张方向。
+- **训练**　支持纯触发词实验。按计划保留早、中、晚的权重，提供[训练前检查与六步试跑](docs/guide.md#training)。
+- **盲评**　同屏比较最多三版 LoRA 和两组底模。对照自己的作品，分别记录风格偏好、题材泄漏、偏题和画质问题。中途退出可恢复，也可导入已有 PNG。
 
-[安装独显标注与盲评说明](docs/v7.md) · [用三张示例图练习复核](docs/caption-review.md)
+[安装独显标注与盲评说明](docs/guide.md) · [用三张示例图练习复核](docs/caption-review.md)
 
 ## 先看构图，再导出
 

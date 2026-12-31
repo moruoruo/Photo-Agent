@@ -34,8 +34,8 @@ def main():
     parser.add_argument("--no-memory", action="store_true", help="Skip local caption history")
     parser.add_argument("--reset-framing", action="store_true", help="Ignore remembered per-photo anchors")
     parser.add_argument("--no-duplicates", action="store_true", help="Skip similar photo hints")
-    parser.add_argument("--captions", choices=["template", "local"], default="template")
-    parser.add_argument("--exposures", type=int, default=0, help="Target steps per image, 0 keeps legacy schedule")
+    parser.add_argument("--captions", choices=["template", "local", "trigger"], default="template")
+    parser.add_argument("--exposures", type=int, default=0, help="Target steps per image, 0 uses 12 per image, capped at 60–2000")
     args = parser.parse_args()
     options = dict(framing=args.framing, exposures=args.exposures, caption_mode=args.captions,
                    duplicates=not args.no_duplicates, overrides=not args.reset_framing)

@@ -33,6 +33,8 @@ def ledger(root):
             CREATE TABLE IF NOT EXISTS captions (
                 style TEXT, digest TEXT, box TEXT, body TEXT, anchor TEXT,
                 PRIMARY KEY(style, digest));
+            CREATE TABLE IF NOT EXISTS versions (
+                style TEXT, digest TEXT, box TEXT, body TEXT, PRIMARY KEY(style,digest,box));
             CREATE TABLE IF NOT EXISTS exports (
                 run TEXT, pair TEXT, style TEXT, digest TEXT, source TEXT, box TEXT,
                 status TEXT, saved TEXT, anchor TEXT, jpeg TEXT, PRIMARY KEY(run, pair));
@@ -61,6 +63,8 @@ def plan(items, root, style, framing, inherit, overrides):
                              (style, digest)).fetchone()
             if row:
                 item["prior"] = dict(row)
+                item["prior"]["versions"] = dict(db.execute(
+                    "SELECT box,body FROM versions WHERE style=? AND digest=?", (style, digest)))
                 if framing != "bucket" and overrides and row["anchor"]:
                     item["anchor"] = item["override"] = row["anchor"]
 
@@ -105,6 +109,16 @@ def record(page, text, body, status="clean", frame=None, override=None):
         db.execute("UPDATE exports SET box=?,status=?,saved=?,anchor=?,jpeg=? WHERE run=? AND pair=?",
                    (box, status, text, anchor, jpeg, page.kit.name, page.key))
         if status == "clean":
+            # Preserve any V7 approval and its square anchor before switching modes.
+            old = db.execute("SELECT * FROM captions WHERE style=? AND digest=?",
+                             (row["style"], row["digest"])).fetchone()
+            if old:
+                db.execute("INSERT OR IGNORE INTO versions VALUES(?,?,?,?)",
+                           (old["style"], old["digest"], old["box"], old["body"]))
+                if json.loads(box)[2] == "bucket":
+                    anchor = old["anchor"]
+            db.execute("INSERT OR REPLACE INTO versions VALUES(?,?,?,?)",
+                       (row["style"], row["digest"], box, body))
             db.execute("INSERT OR REPLACE INTO captions VALUES(?,?,?,?,?)",
                        (row["style"], row["digest"], box, body, anchor))
 
@@ -115,6 +129,7 @@ def clear(root, confirmation):
     Path(root).mkdir(parents=True, exist_ok=True)
     with ledger(root) as db:
         db.execute("DELETE FROM exports")
+        db.execute("DELETE FROM versions")
         db.execute("DELETE FROM captions")
     return "Local links cleared. Exported kits are unchanged. 已清空本机关联，保留训练包。"
 

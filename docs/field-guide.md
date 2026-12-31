@@ -36,7 +36,7 @@
 - **描述**　离线标注是模板。打开 `kohya_format/5_blue_hour/0000.txt`，保留首个触发词，把其余内容改成画面实际出现的主体和光线。例如 `pa_dusk, bicycle beside a shop window, amber light, deep blue sky`。不同图片用各自的描述。`5_` 表示训练时的重复次数，随样本量变化。
 - **漏图**　`skipped` 大于零时，检查文件损坏或格式问题。重跑会产生新目录，先在旧目录保留手改标注。开启本机关联后，复核页保存过的同风格描述可跨轮次复用。
 
-**Check the actual pairs.** Review the full `kohya_format` folder, including crops outside the first 12 previews. Check the numbered entries marked `"review": true` in `framing.json`. These lost at least one third of the frame, regardless of the anchor. Replace generic text with frame-specific descriptions while retaining the trigger. Save edits in Review for [cross-run reuse](v7.md).
+**Check the actual pairs.** Review the full `kohya_format` folder, including crops outside the first 12 previews. Check the numbered entries marked `"review": true` in `framing.json`. These lost at least one third of the frame, regardless of the anchor. Replace generic text with frame-specific descriptions while retaining the trigger. Save edits in Review for [cross-run reuse](guide.md).
 
 ## 03　把数据交给训练器
 
@@ -57,6 +57,8 @@ tools/kohya_ss/sd-scripts/sdxl_train_network.py
 **Hand off to Kohya.** Configure the checkpoint and Kohya root before the final export. Verify absolute paths and bf16 support. The preflight only checks files and a few command conditions. Review the TOML and run the command manually in Windows **cmd.exe**. A separate Python environment, GPU libraries and tokenizer assets may be required. The exporter does not install or start the trainer.
 
 ## 04　对照效果
+
+优先使用[同场景盲评](guide.md#study)。下面是原有的自由生图流程。
 
 将训练出的 `blue_hour_lora.safetensors` 和该次生成的 `blue_hour_lora.yaml` 放进项目的 `skills/`，重启后查看 Skills。请保留已有文件的备份。若使用 ComfyUI，还需让其模型目录能找到同名 LoRA，并在工作流节点 4 配置对应底模。
 

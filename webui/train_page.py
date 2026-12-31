@@ -2,7 +2,7 @@
 from pathlib import Path
 import gradio as gr
 from PIL import Image
-from trainer import memory
+from trainer import memory, drafts
 from trainer.demo import run_demo, sample_folder
 
 
@@ -25,11 +25,14 @@ def preview_view(agent, folder, framing):
 
 
 def prepare_view(agent, demo, folder, style, trigger, model, online, progress, framing="center",
-                 local=False, inherit=True, overrides=True, duplicates=True, exposures=0):
+                 local=False, inherit=True, overrides=True, duplicates=True, exposures=0, trigger_only=False):
     def update(message, percent):
         progress(percent / 100, desc=message)
 
-    options = dict(caption_mode="local" if local else "template", duplicates=duplicates, exposures=exposures)
+    if trigger_only and (local or online):
+        return "Choose one caption mode / 仅触发词不能与自动标注同时启用", [], "", "", "", {}
+    mode = "trigger" if trigger_only else ("local" if local else "template")
+    options = dict(caption_mode=mode, duplicates=duplicates, exposures=exposures)
     if demo:
         result = run_demo(agent, update, framing=framing, **options)
     elif local and online:
@@ -64,6 +67,10 @@ def prepare_view(agent, demo, folder, style, trigger, model, online, progress, f
                 f' · 疑似重复 {report["similar"]} · 预计每图 {report["exposures_per_photo"]} 次'
                 f'\n本地草稿 {report["local_captions"]} · 在线草稿 {report["online_captions"]} '
                 + " ".join(report["providers"]))
+    summary += (f'\n训练步数 {report["steps"]} · 计划保存 {report["checkpoints"]} · 模板 {report["templates"]}'
+                f' · ICC 转换 {report["colors"]["converted_srgb"]} · 无配置按 sRGB {report["colors"]["assumed_srgb"]}')
+    if online and not demo:
+        summary += f'\n在线未抽取 {report["online_unsampled"]} · 计划内未完成 {report["online_unfinished"]}'
     for notice in report["notices"]:
         summary += "\n" + notice
     config = Path(result["steps"]["config"]["path"]).read_text(encoding="utf-8")
@@ -92,16 +99,17 @@ def create_train_page(agent):
     local = gr.Checkbox(label="Offline English drafts · 使用本地模型生成英文草稿",
                         info="Requires model setup · 需先安装可选依赖并运行 python download_caption_model.py",
                         value=False)
+    trigger_only = gr.Checkbox(label="Trigger only · 实验组仅写触发词，忽略历史描述与模板", value=False)
     with gr.Accordion("Optional settings · 可选设置", open=False):
         model = gr.Dropdown(choices=["SDXL", ("FLUX (experimental)", "FLUX")],
                             value="SDXL", label="Base model · 底模")
-        online = gr.Checkbox(label="Online analysis · 允许向已配置的视觉 API 发送导出后的训练图（最多 500 张，可能计费）",
+        online = gr.Checkbox(label="Online analysis · 允许向已配置的视觉 API 发送导出后的训练图（取待标注图的前 10%，至少取 30 张或全部剩余图，上限 500，可能计费）",
                              info="Sends up to 500 exported images to the configured endpoint. Charges may apply.",
                              value=False)
         inherit = gr.Checkbox(label="Keep local history · 本机保存原片路径并复用同风格下已确认的标注", value=True)
         overrides = gr.Checkbox(label="Reuse per-image framing · 沿用已确认的单张改裁方向", value=True)
         duplicates = gr.Checkbox(label="Flag similar images · 标记疑似重复，不删除照片", value=True)
-        exposures = gr.Slider(0, 100, step=1, value=0, label="Target exposures per photo · 预计每图曝光次数，0 为自动")
+        exposures = gr.Slider(0, 100, step=1, value=0, label="Target exposures per photo · 预计每图曝光次数，0 为每图 12 次，总步数限制在 60 至 2000")
         with gr.Row():
             confirmation = gr.Textbox(label="Forget all history · 输入 CLEAR 清空所有本机关联，保留已导出文件")
             clear = gr.Button("Forget history · 清空所有关联")
@@ -112,6 +120,21 @@ def create_train_page(agent):
                 return "", str(exc)
         clear.click(forget, [confirmation], [confirmation, gr.Textbox(label="History · 关联状态", interactive=False)],
                     concurrency_id="caption_review", concurrency_limit=1, api_name=False)
+        with gr.Row():
+            count_button = gr.Button("Estimate online sample · 仅本地估算联网张数")
+            estimate = gr.Textbox(label="Before export · 发送上限", interactive=False)
+
+        def estimate_online(path):
+            try:
+                folder = agent.source_folder(path.strip().strip('"'))
+                count = len(agent.scan_folder(folder))
+                return (f"{count} 张候选，最多发送 {drafts.online_limit(count)} 张。"
+                        "已复用与解码失败的图片不发送。此操作没有上传。")
+            except (OSError, ValueError) as exc:
+                return str(exc)
+
+        count_button.click(estimate_online, [folder], [estimate], api_name="estimate_sample")
+        folder.input(lambda: "", outputs=estimate, queue=False)
     with gr.Row():
         demo_btn = gr.Button("Try 3 samples · 试跑三张示例图")
         prepare = gr.Button("Prepare dataset · 生成训练数据包", variant="primary")
@@ -133,18 +156,18 @@ def create_train_page(agent):
         message, images = preview_view(agent, path, anchor)
         return message, gr.update(value=images, visible=bool(images))
 
-    def local_demo(anchor="center", offline=False, progress=gr.Progress()):
-        return prepare_view(agent, True, "", "", "", "SDXL", False, progress, anchor, offline)
+    def local_demo(anchor="center", offline=False, only=False, progress=gr.Progress()):
+        return prepare_view(agent, True, "", "", "", "SDXL", False, progress, anchor, offline, trigger_only=only)
 
     def run(path, name, word, base, ai, anchor="center", offline=False, history=True, reuse=True,
-            similar=True, target=0, progress=gr.Progress()):
-        return prepare_view(agent, False, path, name, word, base, ai, progress, anchor, offline, history, reuse, similar, target)
+            similar=True, target=0, only=False, progress=gr.Progress()):
+        return prepare_view(agent, False, path, name, word, base, ai, progress, anchor, offline, history, reuse, similar, target, only)
 
     outputs = [status, gallery, location, command, config, report]
     pending = preview.click(preview_crops, inputs=[folder, framing], outputs=[proof_status, proofs])
     for control in (folder, framing):
         control.input(lambda: ("", gr.update(value=[], visible=False)), inputs=[],
                       outputs=[proof_status, proofs], cancels=[pending], queue=False)
-    demo_btn.click(local_demo, inputs=[framing, local], outputs=outputs)
+    demo_btn.click(local_demo, inputs=[framing, local, trigger_only], outputs=outputs)
     prepare.click(run, inputs=[folder, style, trigger, model, online, framing, local, inherit, overrides,
-                               duplicates, exposures], outputs=outputs)
+                               duplicates, exposures, trigger_only], outputs=outputs)

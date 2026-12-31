@@ -1,7 +1,24 @@
 """Kohya sd-scripts configuration export. Review the TOML for your trainer version."""
 import os
+from pathlib import Path
 import toml
 from typing import Literal
+
+
+def checkpoints(steps):
+    """Two intermediate snapshots and a final one for regular runs."""
+    interval = (steps + 2) // 3 if steps >= 6 else steps
+    return [*range(interval, steps, interval), steps]
+
+
+def trainer_paths(root, model):
+    root = Path(root).resolve()
+    name = "sdxl_train_network.py" if model == "SDXL" else "flux_train_network.py"
+    scripts = (root / "sd-scripts", root)
+    script = next((d / name for d in scripts if (d / name).is_file()), scripts[0] / name)
+    candidates = [d / env / "Scripts/python.exe" for d in (root, script.parent)
+                  for env in ("venv", ".venv")]
+    return next((p for p in candidates if p.is_file()), candidates[0]), script
 
 
 class ConfigGenerator:
@@ -35,7 +52,7 @@ class ConfigGenerator:
         config["output_name"] = f"{style_name}_lora"
         config["save_model_as"] = "safetensors"
         config["save_precision"] = "bf16"
-        config["save_every_n_steps"] = 500
+        config["save_every_n_steps"] = checkpoints(train_steps)[0]
         config["seed"] = 42
 
         # 数据集
@@ -53,10 +70,12 @@ class ConfigGenerator:
         config["train_batch_size"] = 1
         config["learning_rate"] = learning_rate
         config["max_train_steps"] = train_steps
-        config["lr_scheduler"] = "cosine_with_restarts"
-        config["lr_scheduler_num_cycles"] = 3
+        config["lr_scheduler"] = "cosine"
         config["lr_warmup_steps"] = min(100, train_steps // 10)
         config["optimizer_type"] = "AdamW"
+        if model_type == "SDXL":
+            config.update(optimizer_type="Adafactor", vae_batch_size=1,
+                          optimizer_args=["scale_parameter=False", "relative_step=False", "warmup_init=False"])
 
         # Memory settings, verify against the training GPU.
         config["gradient_checkpointing"] = True
@@ -67,16 +86,13 @@ class ConfigGenerator:
         config["mixed_precision"] = "bf16"
         config["sdpa"] = True
         config["no_token_padding"] = True
-        config["max_data_loader_n_workers"] = 2
+        config["max_data_loader_n_workers"] = 1
 
         # LoRA
         config["network_module"] = "networks.lora_flux" if model_type == "FLUX" else "networks.lora"
         config["network_dim"] = 32
         config["network_alpha"] = 16
         config["network_train_unet_only"] = True
-
-        if model_type == "FLUX":
-            config["block_swap"] = True
 
         config_path = os.path.join(
             os.path.dirname(os.path.abspath(train_data_dir)),
@@ -95,8 +111,5 @@ class ConfigGenerator:
                                    image_dir: str = "",
                                    style_dir: str = "") -> str:
         """Return a Windows cmd.exe command. The trainer handles its own cache."""
-        script = "sdxl_train_network.py" if model_type == "SDXL" else "flux_train_network.py"
-        root = os.path.abspath(kohya_ss_path)
-        python = os.path.join(root, "venv", "Scripts", "python.exe")
-        scripts = os.path.join(root, "sd-scripts")
-        return f'cd /d "{scripts}" && "{python}" "{script}" --config_file="{os.path.abspath(config_path)}"'
+        python, script = trainer_paths(kohya_ss_path, model_type)
+        return f'cd /d "{script.parent}" && "{python}" "{script.name}" --config_file="{os.path.abspath(config_path)}"'

@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.1.0](https://github.com/moruoruo/Photo-Agent/releases/tag/v0.1.0) · First stable release
+
+- Convert embedded ICC profiles to sRGB before preview and export. Warn on incompatible profiles.
+- Preserve square framing and approvals across switches to bucket mode. Curated folder exports follow path order.
+- Add trigger-only datasets, report online sampling gaps, and provide a file check and explicit six-step SDXL handoff.
+- SDXL now defaults to Adafactor and cosine scheduling. Automatic steps target 12 exposures per image within 60–2000 steps. Existing kits are unchanged.
+- Compare up to three adapters with separate trigger controls, reference photos, recoverable anonymous panels and per-scene results. Existing 1024 px PNGs can be imported for review.
+- [Upgrade and verification notes](docs/guide.md). Training and live generation require independent hardware validation.
+
+
 ## [0.1.0-rc.7](https://github.com/moruoruo/Photo-Agent/releases/tag/v0.1.0-rc.7) · V7
 
 - Reuse approved captions across exports and flag changed framing. Remember a per-photo crop after confirmation.

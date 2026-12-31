@@ -65,6 +65,10 @@ def online(path, service):
     return " ".join(result.json()["choices"][0]["message"]["content"].split()), "online"
 
 
+def online_limit(count):
+    return min(count, 500, max(30, count // 10))
+
+
 def prepare(items, trigger, method, service, notices, step):
     pending = []
     for item in items:
@@ -73,14 +77,23 @@ def prepare(items, trigger, method, service, notices, step):
         prior = src.get("prior")
         item.update(digest=src.get("digest"), override=src.get("override", ""))
         frame.update(anchor=src["anchor"], status="unreviewed", caption_source="template")
-        if prior:
-            frame["status"] = "clean" if prior["box"] == memory.geometry(frame) else "stale_crop"
+        if method == "trigger":
+            Path(item["txt_path"]).write_text(trigger, encoding="utf-8")
+            frame["caption_source"] = "trigger"
+        elif prior:
+            box = memory.geometry(frame)
+            versions = prior.get("versions", {})
+            body = versions.get(box, prior["body"])
+            frame["status"] = "clean" if box == prior["box"] or box in versions else "stale_crop"
             frame["caption_source"] = "history"
-            Path(item["txt_path"]).write_text(f'{trigger}, {prior["body"]}', encoding="utf-8")
+            Path(item["txt_path"]).write_text(f"{trigger}, {body}", encoding="utf-8")
         elif method != "template":
             pending.append(item)
     if method == "online":
-        pending = pending[:min(500, max(30, len(pending) // 10))]
+        limit = online_limit(len(pending))
+        if limit < len(pending):
+            notices.append(f"Online sample / 在线抽样 {limit}/{len(pending)} · 未抽取 {len(pending)-limit} 张保留模板")
+        pending = pending[:limit]
     if not pending:
         return
     paths = [Path(x["img_path"]).resolve() for x in pending]

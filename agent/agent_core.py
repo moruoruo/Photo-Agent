@@ -183,7 +183,7 @@ class AgentCore:
             if on_photo_scanned:
                 on_photo_scanned(i + 1, total, str(fp))
 
-        photo_info.sort(key=lambda x: -x["score"])
+        # Keep folder order for curated exports. Ranked selection sorts separately.
         return photo_info
 
     def source_folder(self, folder_path):
@@ -224,7 +224,7 @@ class AgentCore:
         import re
         import tempfile
         from trainer.data_preparer import DataPreparer
-        from trainer.config_generator import ConfigGenerator
+        from trainer.config_generator import ConfigGenerator, checkpoints, trainer_paths
 
         def step(msg, pct):
             if on_step:
@@ -265,9 +265,11 @@ class AgentCore:
             return {"error": "No readable images / 没有可用照片"}
         results = {"style": style_name, "trigger_word": trigger_word, "folder": str(source), "steps": {}}
         service = self.api_keys.get("deepseek", {})
+        if use_ai and caption_mode not in ("template", "online"):
+            return {"error": "Choose one caption mode / 请选择一种标注模式"}
         if use_ai:
             caption_mode = "online"
-        if caption_mode not in {"local", "online", "template"}:
+        if caption_mode not in {"local", "online", "template", "trigger"}:
             return {"error": "Unknown caption mode"}
         if caption_mode == "online" and not service.get("api_key"):
             return {"error": "Configure a vision API key or turn off online analysis / 请关闭在线分析或配置密钥"}
@@ -294,6 +296,11 @@ class AgentCore:
         root.mkdir(parents=True, exist_ok=True)
         run = Path(tempfile.mkdtemp(prefix="run_", dir=root))
         notices = []
+        if not trigger_word.isascii() or re.search(r"(?i)(?:^|[ _-])(night|market|street|dusk|city|portrait)(?:$|[ _-])", trigger_word):
+            notices.append("Check trigger / 触发词含非 ASCII 字符或场景词，盲评时请比较有无触发词的底模。")
+        if caption_mode == "trigger":
+            notices.append("Trigger only / 本次只写触发词，忽略历史文字。")
+
         try:
             memory.plan(selected, root, style_name, framing, inherit, overrides)
         except (OSError, ValueError, sqlite3.Error):
@@ -329,8 +336,10 @@ class AgentCore:
         step("Writing configuration / 正在生成配置", 95)
         checkpoint = self.config.get("generation", {}).get("model_id", "")
         generator = ConfigGenerator(checkpoint=checkpoint)
-        steps = round(count * exposures) if exposures else min(2000, max(500, count * 2))
+        steps = round(count * exposures) if exposures else min(2000, max(60, count * 12))
         steps = max(1, steps)
+        kohya["samples_per_epoch"] = kohya["effective_steps"]
+        kohya["effective_steps"] = steps
         config = generator.generate(style_name, trigger_word, kohya["train_dir"],
                                     str(run / "output"), model_type=model,
                                     train_steps=steps, bucket=framing == "bucket", learning_rate=training.get("default_lr", 1e-4))
@@ -343,20 +352,29 @@ class AgentCore:
         descriptor = {"style_name": style_name, "trigger_word": trigger_word, "model_type": model}
         (run / f"{style_name}_lora.yaml").write_text(
             yaml.safe_dump(descriptor, allow_unicode=True), encoding="utf-8")
-        script = "sdxl_train_network.py" if model == "SDXL" else "flux_train_network.py"
         missing = []
         if model == "SDXL" and not Path(generator.checkpoint).is_file():
             missing.append("SDXL checkpoint")
         if model == "FLUX":
             missing.append("FLUX is experimental, configure its separate model components manually")
-        for path in (kohya_path / "venv/Scripts/python.exe", kohya_path / "sd-scripts" / script):
+        for path in trainer_paths(kohya_path, model):
             if not path.is_file():
                 missing.append(path.name)
         if any(c in command for c in "%!"):
             missing.append("Move project away from % or ! in paths before using cmd.exe")
         frames = {Path(item["img_path"]).stem: item["framing"] for item in prepared["files"]}
         (run / "framing.json").write_text(json.dumps(frames, indent=2), encoding="utf-8")
-        report = {"stage": "prepared", "style": style_name, "trigger": trigger_word,
+        colors = {key: sum(f["color"] == key for f in frames.values())
+                  for key in ("converted_srgb", "assumed_srgb", "invalid_icc")}
+        if colors["invalid_icc"]:
+            notices.append(f'ICC invalid / {colors["invalid_icc"]} 张色彩配置无法转换，请检查 framing.json')
+        pending = sum(f["caption_source"] != "history" for f in frames.values())
+        planned = drafts.online_limit(pending) if caption_mode == "online" else 0
+        succeeded = sum(f["caption_source"] == "online" for f in frames.values())
+        report = {"stage": "prepared", "checkpoints": checkpoints(steps), "colors": colors,
+                  "caption_mode": caption_mode, "templates": sum(f["caption_source"] == "template" for f in frames.values()),
+                  "online_planned": planned, "online_unfinished": planned - succeeded,
+                  "online_unsampled": pending - planned if caption_mode == "online" else 0, "style": style_name, "trigger": trigger_word,
                   "model": model, "found": scanned, "selected": len(selected), "pairs": count,
                   "framing": framing, "review_crops": sum(f["review"] for f in frames.values()),
                   "skipped": scanned - total_found + prepared["skipped"],
